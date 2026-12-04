@@ -348,7 +348,7 @@ function navigate(view) {
   var el = document.getElementById('view-' + view);
   if (el) el.classList.add('active');
 
-  document.querySelectorAll('.nav-item, .mobile-nav-item').forEach(function(n) { n.classList.remove('active'); });
+  document.querySelectorAll('.nav-item, .nav-level-item, .mobile-nav-item').forEach(function(n) { n.classList.remove('active'); });
   var navEl = document.getElementById('nav-' + view);
   var mobEl = document.getElementById('mob-' + view);
   if (navEl) navEl.classList.add('active');
