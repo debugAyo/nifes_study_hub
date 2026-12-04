@@ -271,6 +271,14 @@ async function dbGetCurrentUser() {
   } catch { return null; }
 }
 
+async function dbGetSessionUser() {
+  try {
+    if (!supabaseClient) return null;
+    var result = await supabaseClient.auth.getSession();
+    return result.data?.session?.user || null;
+  } catch { return null; }
+}
+
 async function dbGetAuthToken() {
   try {
     if (!supabaseClient) return null;
@@ -408,11 +416,14 @@ async function dbToggleBookmark(questionId) {
   }
 }
 
-async function dbFetchBookmarks() {
+async function dbFetchBookmarks(passedUserId) {
   try {
     if (!supabaseClient) return { success: false, data: [] };
-    var user = await supabaseClient.auth.getUser();
-    var userId = user?.data?.user?.id;
+    var userId = passedUserId;
+    if (!userId) {
+      var user = await supabaseClient.auth.getUser();
+      userId = user?.data?.user?.id;
+    }
     if (!userId) return { success: true, data: [] };
     var result = await supabaseClient.from('bookmarks').select('question_id').eq('user_id', userId);
     if (result.error) throw result.error;

@@ -233,7 +233,7 @@ if (window.location.pathname.endsWith('/index.html')) {
             “Practicing with the timed CBT simulator transformed how I approached MTH 201. Learning to pace myself under pressure helped me achieve an 'A' grade in the semester finals.”
           </p>
           <div class="quote-author">Emmanuel O.</div>
-          <div class="quote-dept">Mechanical Engineering · SEET</div>
+          <div class="quote-dept">Mechanical Engineering · SIPET</div>
         </div>
 
         <div class="quote-block">
@@ -294,22 +294,28 @@ if (hasAuthHash || hasAuthQuery) {
   window.location.replace('/app' + window.location.search + window.location.hash);
 }
 
-// Theme management
+// Multi-theme management (synced with /app)
+var SITE_THEMES = ['light', 'dark', 'sepia', 'ocean', 'forest', 'indigo'];
+var SITE_THEME_ICONS = { light: '📜', dark: '🌙', sepia: '☕', ocean: '🌊', forest: '🌲', indigo: '💠' };
 (function() {
   var saved = localStorage.getItem('nifes_theme') || 'light';
+  if (SITE_THEMES.indexOf(saved) === -1) saved = 'light';
   document.documentElement.setAttribute('data-theme', saved);
   updateThemeUI(saved);
 })();
 
 function updateThemeUI(theme) {
   var btn = document.getElementById('themeToggle');
-  if (btn) btn.textContent = theme === 'light' ? '🌙' : '☀️';
+  if (btn) {
+    btn.textContent = SITE_THEME_ICONS[theme] || '🎨';
+    btn.title = 'Theme: ' + theme.charAt(0).toUpperCase() + theme.slice(1) + ' (click to switch)';
+  }
 }
 
 function toggleTheme() {
   var html = document.documentElement;
   var current = html.getAttribute('data-theme') || 'light';
-  var next = current === 'light' ? 'dark' : 'light';
+  var next = SITE_THEMES[(SITE_THEMES.indexOf(current) + 1) % SITE_THEMES.length];
   html.setAttribute('data-theme', next);
   localStorage.setItem('nifes_theme', next);
   updateThemeUI(next);

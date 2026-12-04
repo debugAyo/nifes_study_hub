@@ -204,11 +204,15 @@ document.addEventListener('DOMContentLoaded', async function() {
 
   var authResolved = false;
 
+  initTheme();
+
   dbOnAuthChange(function(event, session) {
     currentUser = session?.user || null;
     updateAuthUI();
     if (currentUser) {
       authResolved = true;
+      // Avoid re-triggering full app hydration on background token refreshes
+      if (event === 'TOKEN_REFRESHED' && _appBooted) return;
       hideAuthPage();
       // Clean up OAuth hash & search tokens from browser address bar
       if (window.location.hash || window.location.search) {
@@ -217,16 +221,17 @@ document.addEventListener('DOMContentLoaded', async function() {
         } catch (e) {}
       }
     } else {
+      _appBooted = false;
       if (!hasOAuthPayload) {
         showAuthPage();
       }
     }
   });
 
-  currentUser = await dbGetCurrentUser();
+  // Fast local session read (<5ms) instead of blocking on a network auth round-trip
+  currentUser = await dbGetSessionUser();
 
   updateAuthUI();
-  initTheme();
 
   if (window.location.hash === '#signup') {
     switchAuthTab('signup');
@@ -255,21 +260,71 @@ document.addEventListener('DOMContentLoaded', async function() {
   }
 });
 
-/* ─── Data Loading ────────────────────────────────── */
+/* ─── Data Loading & Fast Local Cache ─────────────── */
+var _appBooted = false;
+var _hydratingData = false;
+
+function withTimeout(promise, ms) {
+  return new Promise(function(resolve) {
+    var settled = false;
+    var timer = setTimeout(function() {
+      if (!settled) { settled = true; resolve({ success: false, timeout: true }); }
+    }, ms || 8000);
+    Promise.resolve(promise).then(function(val) {
+      if (!settled) { settled = true; clearTimeout(timer); resolve(val); }
+    }).catch(function(err) {
+      if (!settled) { settled = true; clearTimeout(timer); resolve({ success: false, error: err?.message }); }
+    });
+  });
+}
+
+function hydrateFromLocalCache() {
+  try {
+    var cachedQ = localStorage.getItem('nifes_cache_questions');
+    if (cachedQ) {
+      var parsedQ = JSON.parse(cachedQ);
+      if (Array.isArray(parsedQ) && parsedQ.length) questions = parsedQ;
+    }
+    var cachedM = localStorage.getItem('nifes_cache_materials');
+    if (cachedM) {
+      var parsedM = JSON.parse(cachedM);
+      if (Array.isArray(parsedM)) materials = parsedM;
+    }
+    if (currentUser) {
+      var cachedP = localStorage.getItem('nifes_cache_profile_' + currentUser.id);
+      if (cachedP) {
+        var parsedP = JSON.parse(cachedP);
+        if (parsedP && parsedP.id === currentUser.id) {
+          currentUserProfile = parsedP;
+          currentUserRole = parsedP.role || 'user';
+        }
+      }
+    }
+  } catch (e) {}
+  if (!questions.length && typeof SEED_QUESTIONS !== 'undefined' && SEED_QUESTIONS.length) {
+    questions = SEED_QUESTIONS;
+  }
+}
+
 async function loadAllData() {
   try {
-    var results = await Promise.all([dbFetchQuestions(), dbFetchMaterials()]);
+    var results = await Promise.all([
+      withTimeout(dbFetchQuestions(), 8000),
+      withTimeout(dbFetchMaterials(), 8000)
+    ]);
     if (results[0] && results[0].success && results[0].data && results[0].data.length) {
       questions = results[0].data;
-    } else {
+      try { localStorage.setItem('nifes_cache_questions', JSON.stringify(questions.slice(0, 250))); } catch (e) {}
+    } else if (!questions.length) {
       questions = (typeof SEED_QUESTIONS !== 'undefined' && SEED_QUESTIONS.length) ? SEED_QUESTIONS : [];
     }
     if (results[1] && results[1].success && results[1].data) {
       materials = results[1].data;
+      try { localStorage.setItem('nifes_cache_materials', JSON.stringify(materials.slice(0, 100))); } catch (e) {}
     }
   } catch (err) {
     console.error('Error in loadAllData:', err);
-    if (typeof SEED_QUESTIONS !== 'undefined') questions = SEED_QUESTIONS;
+    if (!questions.length && typeof SEED_QUESTIONS !== 'undefined') questions = SEED_QUESTIONS;
   }
 }
 
@@ -410,41 +465,63 @@ function showAuthPage() {
 }
 
 async function hideAuthPage() {
-  showPageLoading();
+  if (_hydratingData) return;
+  _hydratingData = true;
   try {
     document.getElementById('authPage').classList.add('hidden');
     document.getElementById('appContainer').style.display = '';
+
+    // 1. Instant paint from local cache / seed data — never block the UI behind a spinner!
+    hydrateFromLocalCache();
     updateAuthUI();
+    var adminNav = document.getElementById('navAdminSection');
+    if (adminNav) adminNav.style.display = (currentUserRole === 'admin' || currentUserRole === 'superuser') ? '' : 'none';
+
+    if (!_appBooted) {
+      _appBooted = true;
+      navigate('dashboard');
+      updateBadges();
+    }
+    hidePageLoading();
+
     if (currentUser) {
-      try {
-        var pRes = await dbGetProfile(currentUser.id);
-        if (pRes && pRes.success && pRes.data) {
-          currentUserProfile = pRes.data;
-          currentUserRole = pRes.data.role || 'user';
-        } else {
-          currentUserRole = 'user';
-        }
-      } catch (e) {
-        currentUserRole = 'user';
-      }
-      updateAuthUI();
-      try {
-        var bRes = await dbFetchBookmarks();
-        if (bRes && bRes.success && bRes.data) {
-          bookmarkedIds = {};
-          bRes.data.forEach(function(b) { bookmarkedIds[b.question_id] = true; });
-        }
-      } catch (e) {}
-      var adminNav = document.getElementById('navAdminSection');
-      if (adminNav) adminNav.style.display = (currentUserRole === 'admin' || currentUserRole === 'superuser') ? '' : 'none';
       startIdleTimer();
     }
-    await loadAllData();
-    navigate('dashboard');
+
+    // 2. Refresh profile, bookmarks, questions, and materials in PARALLEL in the background
+    var tasks = [loadAllData()];
+    if (currentUser) {
+      tasks.push(withTimeout(dbGetProfile(currentUser.id), 8000));
+      tasks.push(withTimeout(dbFetchBookmarks(currentUser.id), 8000));
+    }
+
+    var settled = await Promise.all(tasks);
+    if (currentUser) {
+      var pRes = settled[1];
+      if (pRes && pRes.success && pRes.data) {
+        currentUserProfile = pRes.data;
+        currentUserRole = pRes.data.role || 'user';
+        try { localStorage.setItem('nifes_cache_profile_' + currentUser.id, JSON.stringify(pRes.data)); } catch (e) {}
+      }
+      var bRes = settled[2];
+      if (bRes && bRes.success && bRes.data) {
+        bookmarkedIds = {};
+        bRes.data.forEach(function(b) { bookmarkedIds[b.question_id] = true; });
+      }
+      updateAuthUI();
+      if (adminNav) adminNav.style.display = (currentUserRole === 'admin' || currentUserRole === 'superuser') ? '' : 'none';
+    }
+
+    // Silently refresh active dashboard/badges with fresh server data
     updateBadges();
+    var dashEl = document.getElementById('view-dashboard');
+    if (dashEl && dashEl.classList.contains('active')) {
+      renderDashboard();
+    }
   } catch (err) {
     console.error('Error in hideAuthPage:', err);
   } finally {
+    _hydratingData = false;
     hidePageLoading();
   }
 }
@@ -2503,31 +2580,68 @@ function showToast(type, message) {
   setTimeout(function() { el.classList.remove('show'); }, 3500);
 }
 
-/* ─── Theme ───────────────────────────────────────── */
+/* ─── Multi-Theme System ──────────────────────────── */
+var AVAILABLE_THEMES = {
+  light:  { label: 'Parchment',    metaColor: '#f6f4ee' },
+  dark:   { label: 'Midnight Ink', metaColor: '#141615' },
+  sepia:  { label: 'Warm Sepia',   metaColor: '#f3ead8' },
+  ocean:  { label: 'Ocean Slate',  metaColor: '#0f172a' },
+  forest: { label: 'Forest Study', metaColor: '#0f1c16' },
+  indigo: { label: 'Royal Indigo', metaColor: '#f4f6fb' }
+};
+
 function initTheme() {
   var saved = localStorage.getItem('nifes_theme');
-  var theme = saved || 'light';
+  var theme = (saved && AVAILABLE_THEMES[saved]) ? saved : 'light';
+  applyTheme(theme, false);
+}
+
+function applyTheme(theme, persist) {
+  if (!AVAILABLE_THEMES[theme]) theme = 'light';
   document.documentElement.setAttribute('data-theme', theme);
-  updateThemeIcon(theme);
+  if (persist !== false) {
+    localStorage.setItem('nifes_theme', theme);
+  }
+  var meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', AVAILABLE_THEMES[theme].metaColor);
+
+  document.querySelectorAll('.theme-option, .profile-theme-chip').forEach(function(el) {
+    el.classList.toggle('active', el.getAttribute('data-theme-choice') === theme);
+  });
+}
+
+function setTheme(theme) {
+  applyTheme(theme, true);
+  closeThemeMenu();
+  if (AVAILABLE_THEMES[theme]) {
+    showToast('success', 'Theme set to ' + AVAILABLE_THEMES[theme].label);
+  }
+}
+
+function toggleThemeMenu(e) {
+  if (e && e.stopPropagation) e.stopPropagation();
+  var menu = document.getElementById('themeDropdown');
+  if (menu) menu.classList.toggle('show');
+}
+
+function closeThemeMenu() {
+  var menu = document.getElementById('themeDropdown');
+  if (menu) menu.classList.remove('show');
 }
 
 function toggleTheme() {
-  var r = document.documentElement;
-  var current = r.getAttribute('data-theme');
-  var next = current === 'dark' ? 'light' : 'dark';
-  r.setAttribute('data-theme', next);
-  localStorage.setItem('nifes_theme', next);
-  updateThemeIcon(next);
+  var keys = Object.keys(AVAILABLE_THEMES);
+  var current = document.documentElement.getAttribute('data-theme') || 'light';
+  var next = keys[(keys.indexOf(current) + 1) % keys.length];
+  setTheme(next);
 }
 
-function updateThemeIcon(theme) {
-  var btn = document.querySelector('[data-theme-toggle]');
-  if (!btn) return;
-  btn.innerHTML = theme === 'dark'
-    ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>'
-    : '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
-  btn.setAttribute('aria-label', 'Switch to ' + (theme === 'dark' ? 'light' : 'dark') + ' mode');
-}
+document.addEventListener('click', function(e) {
+  var wrap = document.getElementById('themePickerWrap');
+  if (wrap && !wrap.contains(e.target)) {
+    closeThemeMenu();
+  }
+});
 
 /* ─── Mobile Drawer ──────────────────────────────── */
 function toggleMoreDrawer() {

@@ -184,9 +184,44 @@ svg { max-width: 100%; vertical-align: middle; }
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
       </button>
       <div id="authContainer"></div>
-      <button class="btn-icon" data-theme-toggle onclick="toggleTheme()" aria-label="Toggle theme">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-      </button>
+      <div class="theme-picker-wrap" id="themePickerWrap">
+        <button class="btn-icon" data-theme-toggle onclick="toggleThemeMenu(event)" title="Choose Theme" aria-label="Choose theme">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+        </button>
+        <div class="theme-dropdown" id="themeDropdown" role="menu" aria-label="Select color theme">
+          <div class="theme-dropdown-title">Study Theme</div>
+          <button type="button" class="theme-option" data-theme-choice="light" onclick="setTheme('light')">
+            <span class="theme-swatch" style="background:#f6f4ee"><span class="theme-swatch-accent" style="background:#31593c"></span></span>
+            <span>Parchment</span>
+            <span class="theme-option-check">✓</span>
+          </button>
+          <button type="button" class="theme-option" data-theme-choice="dark" onclick="setTheme('dark')">
+            <span class="theme-swatch" style="background:#141615"><span class="theme-swatch-accent" style="background:#5fa270"></span></span>
+            <span>Midnight Ink</span>
+            <span class="theme-option-check">✓</span>
+          </button>
+          <button type="button" class="theme-option" data-theme-choice="sepia" onclick="setTheme('sepia')">
+            <span class="theme-swatch" style="background:#f3ead8"><span class="theme-swatch-accent" style="background:#7c5832"></span></span>
+            <span>Warm Sepia</span>
+            <span class="theme-option-check">✓</span>
+          </button>
+          <button type="button" class="theme-option" data-theme-choice="ocean" onclick="setTheme('ocean')">
+            <span class="theme-swatch" style="background:#0f172a"><span class="theme-swatch-accent" style="background:#38bdf8"></span></span>
+            <span>Ocean Slate</span>
+            <span class="theme-option-check">✓</span>
+          </button>
+          <button type="button" class="theme-option" data-theme-choice="forest" onclick="setTheme('forest')">
+            <span class="theme-swatch" style="background:#0f1c16"><span class="theme-swatch-accent" style="background:#34d399"></span></span>
+            <span>Forest Study</span>
+            <span class="theme-option-check">✓</span>
+          </button>
+          <button type="button" class="theme-option" data-theme-choice="indigo" onclick="setTheme('indigo')">
+            <span class="theme-swatch" style="background:#f4f6fb"><span class="theme-swatch-accent" style="background:#4338ca"></span></span>
+            <span>Royal Indigo</span>
+            <span class="theme-option-check">✓</span>
+          </button>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -1185,6 +1220,36 @@ svg { max-width: 100%; vertical-align: middle; }
               <label class="form-label">Fellowship Role & Privileges</label>
               <div id="profileRoleBadgeContainer">
                 <span class="badge" id="profileRoleBadge">Scholar</span>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">Appearance & Study Theme</label>
+              <div class="profile-theme-grid">
+                <button type="button" class="profile-theme-chip" data-theme-choice="light" onclick="setTheme('light')">
+                  <span class="theme-swatch" style="background:#f6f4ee"><span class="theme-swatch-accent" style="background:#31593c"></span></span>
+                  <span>Parchment</span>
+                </button>
+                <button type="button" class="profile-theme-chip" data-theme-choice="dark" onclick="setTheme('dark')">
+                  <span class="theme-swatch" style="background:#141615"><span class="theme-swatch-accent" style="background:#5fa270"></span></span>
+                  <span>Midnight</span>
+                </button>
+                <button type="button" class="profile-theme-chip" data-theme-choice="sepia" onclick="setTheme('sepia')">
+                  <span class="theme-swatch" style="background:#f3ead8"><span class="theme-swatch-accent" style="background:#7c5832"></span></span>
+                  <span>Sepia</span>
+                </button>
+                <button type="button" class="profile-theme-chip" data-theme-choice="ocean" onclick="setTheme('ocean')">
+                  <span class="theme-swatch" style="background:#0f172a"><span class="theme-swatch-accent" style="background:#38bdf8"></span></span>
+                  <span>Ocean</span>
+                </button>
+                <button type="button" class="profile-theme-chip" data-theme-choice="forest" onclick="setTheme('forest')">
+                  <span class="theme-swatch" style="background:#0f1c16"><span class="theme-swatch-accent" style="background:#34d399"></span></span>
+                  <span>Forest</span>
+                </button>
+                <button type="button" class="profile-theme-chip" data-theme-choice="indigo" onclick="setTheme('indigo')">
+                  <span class="theme-swatch" style="background:#f4f6fb"><span class="theme-swatch-accent" style="background:#4338ca"></span></span>
+                  <span>Indigo</span>
+                </button>
               </div>
             </div>
 
