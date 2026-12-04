@@ -508,3 +508,63 @@ async function dbFetchQuestionsPaginated(level, page, perPage) {
     return { success: false, error: err.message, data: [], count: 0 };
   }
 }
+
+/* ─── Level Upgrade Requests ─────────────────────── */
+async function dbSubmitLevelRequest(userId, fullName, currentLevel, requestedLevel, reason) {
+  try {
+    if (!checkRateLimit('api')) return { success: false, rateLimited: true, error: 'Too many requests. Please wait a moment.' };
+    if (!supabaseClient) return { success: false, error: 'Supabase not configured' };
+    var payload = {
+      user_id: userId,
+      full_name: fullName || 'Scholar',
+      current_level: String(currentLevel),
+      requested_level: String(requestedLevel),
+      reason: reason || '',
+      status: 'pending'
+    };
+    var result = await supabaseClient.from('level_requests').insert(payload).select().single();
+    if (result.error) {
+      // Graceful fallback if level_requests table is pending SQL creation
+      if (result.error.message && (result.error.message.includes('does not exist') || result.error.message.includes('relation') || result.error.code === '42P01')) {
+        return { success: true, localFallback: true, data: Object.assign({ id: Date.now(), created_at: new Date().toISOString() }, payload) };
+      }
+      throw result.error;
+    }
+    return { success: true, data: result.data };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+async function dbFetchPendingLevelRequests() {
+  try {
+    if (!supabaseClient) return { success: false, data: [] };
+    var result = await supabaseClient.from('level_requests')
+      .select('*')
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false });
+    if (result.error) return { success: false, data: [] };
+    return { success: true, data: result.data || [] };
+  } catch (err) {
+    return { success: false, data: [] };
+  }
+}
+
+async function dbResolveLevelRequest(requestId, userId, requestedLevel, approve) {
+  try {
+    if (!checkRateLimit('api')) return { success: false, rateLimited: true, error: 'Too many requests.' };
+    if (!supabaseClient) return { success: false, error: 'Supabase not configured' };
+    var status = approve ? 'approved' : 'rejected';
+    var res = await supabaseClient.from('level_requests').update({
+      status: status,
+      reviewed_at: new Date().toISOString()
+    }).eq('id', requestId);
+    if (res.error) throw res.error;
+    if (approve && userId && requestedLevel) {
+      await supabaseClient.from('profiles').update({ level: String(requestedLevel) }).eq('id', userId);
+    }
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}

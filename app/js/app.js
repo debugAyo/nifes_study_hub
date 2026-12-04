@@ -579,26 +579,25 @@ function closeAuthModal() {
 }
 
 /* ─── Scholar Profile & Moderation Ledger ─────────── */
-async function renderProfileView() {
+function paintProfileUI() {
   if (!currentUser) return;
 
-  var pRes = await dbGetProfile(currentUser.id);
-  if (pRes.success && pRes.data) {
-    currentUserProfile = pRes.data;
-    if (pRes.data.role) currentUserRole = pRes.data.role;
-  }
-
-  var name = currentUserProfile?.full_name || currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || 'Scholar';
+  var name = currentUserProfile?.full_name || currentUser.user_metadata?.full_name || currentUser.user_metadata?.name || currentUser.email?.split('@')[0] || 'Scholar';
   var initial = name.charAt(0).toUpperCase();
   var avatarUrl = getEffectiveAvatarUrl();
 
   var avatarContainer = document.getElementById('profileAvatarContainer');
   if (avatarContainer) {
     if (avatarUrl) {
-      avatarContainer.innerHTML = '<img src="' + sanitize(avatarUrl) + '" id="profileAvatarImg" alt="Profile avatar" onerror="this.outerHTML=\'<div class=\\\'profile-avatar-circle\\\'>' + sanitize(initial) + '</div>\';">';
+      avatarContainer.innerHTML = '<img src="' + sanitize(avatarUrl) + '" id="profileAvatarImg" alt="Profile avatar" referrerpolicy="no-referrer" onerror="this.outerHTML=\'<div class=\\\'profile-avatar-circle\\\'>' + sanitize(initial) + '</div>\';">';
     } else {
       avatarContainer.innerHTML = '<div class="profile-avatar-circle" id="profileAvatarCircle">' + sanitize(initial) + '</div>';
     }
+  }
+
+  var uploadLabel = document.getElementById('avatarUploadBtnText');
+  if (uploadLabel) {
+    uploadLabel.textContent = avatarUrl ? 'Change Avatar' : 'Upload Avatar';
   }
 
   var btnReset = document.getElementById('btnResetAvatar');
@@ -615,8 +614,44 @@ async function renderProfileView() {
   var deptInput = document.getElementById('profileDeptInput');
   if (deptInput) deptInput.value = currentUserProfile?.department || '';
 
+  var userLvl = getUserLevel();
   var levelSelect = document.getElementById('profileLevelSelect');
-  if (levelSelect) levelSelect.value = currentUserProfile?.level || '100';
+  var levelHint = document.getElementById('profileLevelHint');
+  var upgradeSection = document.getElementById('levelUpgradeSection');
+  if (levelSelect) {
+    levelSelect.value = userLvl;
+    levelSelect.disabled = !isAdminUser();
+    levelSelect.style.cursor = isAdminUser() ? '' : 'not-allowed';
+    levelSelect.style.opacity = isAdminUser() ? '' : '0.8';
+  }
+  if (levelHint) {
+    levelHint.textContent = isAdminUser()
+      ? 'Admin privilege: you can switch your active level directly.'
+      : 'Locked to ' + userLvl + ' Level. Submit a Level Upgrade Request below to change levels.';
+  }
+  if (upgradeSection) {
+    upgradeSection.style.display = isAdminUser() ? 'none' : 'block';
+  }
+
+  // Show pending request badge if user has submitted one
+  var statusBadge = document.getElementById('levelRequestStatusBadge');
+  if (statusBadge) {
+    try {
+      var savedReq = localStorage.getItem('nifes_level_req_' + currentUser.id);
+      if (savedReq) {
+        var reqObj = JSON.parse(savedReq);
+        if (reqObj && reqObj.requested_level && String(reqObj.requested_level) !== String(userLvl)) {
+          statusBadge.textContent = 'Pending: ' + reqObj.requested_level + 'L';
+          statusBadge.className = 'badge badge-amber';
+          statusBadge.style.display = 'inline-flex';
+        } else {
+          statusBadge.style.display = 'none';
+        }
+      } else {
+        statusBadge.style.display = 'none';
+      }
+    } catch (e) {}
+  }
 
   var roleBadge = document.getElementById('profileRoleBadge');
   if (roleBadge) {
@@ -651,6 +686,69 @@ async function renderProfileView() {
   if (fcRej) fcRej.textContent = rejectedCount;
 
   renderProfileQuestions();
+}
+
+async function renderProfileView() {
+  if (!currentUser) return;
+
+  // 1. Paint immediately from memory/cache so avatar, name, and email show right away (never '?')
+  paintProfileUI();
+
+  // 2. Refresh latest profile from Supabase in the background
+  var pRes = await withTimeout(dbGetProfile(currentUser.id), 6000);
+  if (pRes && pRes.success && pRes.data) {
+    currentUserProfile = pRes.data;
+    if (pRes.data.role) currentUserRole = pRes.data.role;
+    try { localStorage.setItem('nifes_cache_profile_' + currentUser.id, JSON.stringify(pRes.data)); } catch (e) {}
+    paintProfileUI();
+  }
+}
+
+async function handleSubmitLevelRequest(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  if (!currentUser) return;
+
+  var targetLevel = document.getElementById('reqTargetLevel')?.value;
+  var reason = (document.getElementById('reqLevelReason')?.value || '').trim();
+  var currentLvl = getUserLevel();
+
+  if (!targetLevel) {
+    showToast('error', 'Please select the level you are requesting.');
+    return;
+  }
+  if (String(targetLevel) === String(currentLvl)) {
+    showToast('error', 'You are already registered in ' + currentLvl + ' Level.');
+    return;
+  }
+  if (!reason) {
+    showToast('error', 'Please provide a brief reason for your request.');
+    return;
+  }
+
+  var btn = document.getElementById('btnSubmitLevelReq');
+  if (btn) { btn.disabled = true; btn.textContent = 'Submitting request…'; }
+
+  var fullName = currentUserProfile?.full_name || currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || 'Scholar';
+  var res = await dbSubmitLevelRequest(currentUser.id, fullName, currentLvl, targetLevel, reason);
+
+  if (btn) { btn.disabled = false; btn.textContent = 'Submit Level Upgrade Request'; }
+
+  if (res && res.success) {
+    try {
+      localStorage.setItem('nifes_level_req_' + currentUser.id, JSON.stringify({
+        current_level: currentLvl,
+        requested_level: targetLevel,
+        reason: reason,
+        status: 'pending',
+        created_at: new Date().toISOString()
+      }));
+    } catch (err) {}
+    document.getElementById('levelUpgradeForm')?.reset();
+    paintProfileUI();
+    showToast('success', 'Level upgrade request (' + currentLvl + 'L → ' + targetLevel + 'L) submitted for Admin review!');
+  } else {
+    showToast('error', res?.error || 'Could not submit level upgrade request.');
+  }
 }
 
 function setProfileFilter(filter) {
@@ -835,7 +933,8 @@ async function handleSaveProfile(e) {
 
   var fullName = document.getElementById('profileFullNameInput')?.value.trim();
   var dept = document.getElementById('profileDeptInput')?.value.trim();
-  var level = document.getElementById('profileLevelSelect')?.value;
+  // Only admins can directly change level; regular scholars must submit a Level Upgrade Request
+  var level = isAdminUser() ? document.getElementById('profileLevelSelect')?.value : getUserLevel();
 
   if (!fullName) {
     if (alertEl) {
@@ -1162,16 +1261,35 @@ async function renderAdminModeration() {
 
   var pQuestions = await dbFetchPendingItems('questions');
   var pMaterials = await dbFetchPendingItems('materials');
+  var pLevelReqs = await dbFetchPendingLevelRequests();
 
   var qItems = pQuestions.data || [];
   var mItems = pMaterials.data || [];
+  var lItems = pLevelReqs.data || [];
 
-  if (!qItems.length && !mItems.length) {
-    list.innerHTML = '<div class="empty-state" style="padding:30px;text-align:center"><p style="color:var(--color-text-muted)">✓ All uploaded content is reviewed. No pending items!</p></div>';
+  if (!qItems.length && !mItems.length && !lItems.length) {
+    list.innerHTML = '<div class="empty-state" style="padding:30px;text-align:center"><p style="color:var(--color-text-muted)">✓ All uploaded content and level requests are reviewed. No pending items!</p></div>';
     return;
   }
 
   var html = '<div style="display:flex;flex-direction:column;gap:18px">';
+
+  if (lItems.length) {
+    html += '<h3 style="font-size:var(--text-sm);font-weight:700;color:var(--color-primary)">Pending Level Upgrade Requests (' + lItems.length + ')</h3>';
+    html += '<table class="admin-table"><thead><tr><th>Scholar</th><th>Transition</th><th>Reason</th><th>Actions</th></tr></thead><tbody>';
+    html += lItems.map(function(lr) {
+      return '<tr>' +
+        '<td><strong>' + sanitize(lr.full_name || 'Scholar') + '</strong></td>' +
+        '<td>' + sanitize(lr.current_level) + 'L → <strong>' + sanitize(lr.requested_level) + 'L</strong></td>' +
+        '<td>' + sanitize(lr.reason || '—') + '</td>' +
+        '<td style="white-space:nowrap">' +
+          '<button class="btn-approve" onclick="handleResolveLevelRequest(' + lr.id + ',\'' + sanitize(lr.user_id) + '\',\'' + sanitize(lr.requested_level) + '\',true)" style="margin-right:6px">Approve ✓</button>' +
+          '<button class="btn-reject" onclick="handleResolveLevelRequest(' + lr.id + ',\'' + sanitize(lr.user_id) + '\',\'' + sanitize(lr.requested_level) + '\',false)">Reject ✕</button>' +
+        '</td>' +
+      '</tr>';
+    }).join('');
+    html += '</tbody></table>';
+  }
 
   if (qItems.length) {
     html += '<h3 style="font-size:var(--text-sm);font-weight:700;color:var(--color-primary)">Pending Past Questions (' + qItems.length + ')</h3>';
@@ -1221,6 +1339,16 @@ async function handleApproveItem(table, id) {
     refreshMaterials();
   } else {
     showToast('error', res.error || 'Failed to approve item.');
+  }
+}
+
+async function handleResolveLevelRequest(requestId, userId, requestedLevel, approve) {
+  var res = await dbResolveLevelRequest(requestId, userId, requestedLevel, approve);
+  if (res.success) {
+    showToast('success', approve ? ('Level upgrade to ' + requestedLevel + 'L approved!') : 'Level upgrade request rejected.');
+    renderAdminModeration();
+  } else {
+    showToast('error', res.error || 'Failed to process level request.');
   }
 }
 

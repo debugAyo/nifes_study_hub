@@ -2,7 +2,7 @@
    NIFES Study Hub — Service Worker (PWA Offline Engine)
    ══════════════════════════════════════════════════ */
 
-const CACHE_NAME = 'nifes-study-hub-v3.9.0';
+const CACHE_NAME = 'nifes-study-hub-v3.9.1';
 const CORE_ASSETS = [
   '/',
   '/index.html',
