@@ -1430,3 +1430,99 @@ svg {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15) !important;
 }
 
+/* ─── Role-Based Access UI Gating ─── */
+[data-role="admin"] {
+  display: none !important;
+}
+
+body[data-user-role="admin"] [data-role="admin"]:not(.view),
+body[data-user-role="superuser"] [data-role="admin"]:not(.view) {
+  display: block !important;
+}
+
+body[data-user-role="admin"] .view.active[data-role="admin"],
+body[data-user-role="superuser"] .view.active[data-role="admin"] {
+  display: block !important;
+}
+
+/* ─── Developer Footer & GitHub Credit ─── */
+.app-footer {
+  margin-top: 48px;
+  padding: 20px 0 12px;
+  border-top: var(--border-rule);
+  color: var(--ink-muted);
+  font-size: 0.78rem;
+}
+
+.app-footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.app-footer-brand {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+}
+
+.app-footer-dev {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--ink-soft);
+}
+
+.app-footer-dev strong,
+.auth-dev-credit strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.github-credit-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: var(--border-rule);
+  border-radius: var(--radius-xs);
+  background: var(--paper-bright);
+  color: var(--ink);
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 500;
+  transition: border-color var(--transition), background var(--transition), color var(--transition);
+}
+
+.github-credit-link:hover {
+  border-color: var(--sage);
+  background: var(--sage-light);
+  color: var(--sage);
+}
+
+.auth-dev-credit {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: var(--border-rule);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--ink-muted);
+}
+
+@media (max-width: 768px) {
+  .app-footer {
+    padding-bottom: 76px;
+  }
+  .app-footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+

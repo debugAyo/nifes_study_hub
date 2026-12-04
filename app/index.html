@@ -136,6 +136,13 @@ svg { max-width: 100%; vertical-align: middle; }
     <p class="auth-page-footer">
       <a href="/" class="auth-page-back">← Back to landing page</a>
     </p>
+    <div class="auth-dev-credit">
+      <span>Developed by <strong>debugAyo</strong></span>
+      <a href="https://github.com/debugAyo" target="_blank" rel="noopener noreferrer" class="github-credit-link" aria-label="debugAyo GitHub Profile">
+        <svg class="icon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+        <span>github.com/debugAyo</span>
+      </a>
+    </div>
   </div>
 </div>
 
@@ -259,7 +266,7 @@ svg { max-width: 100%; vertical-align: middle; }
         My Profile
       </button>
     </div>
-    <div class="nav-section" id="navAdminSection" style="display:none">
+    <div class="nav-section" id="navAdminSection" data-role="admin" style="display:none">
       <div class="nav-section-title">Administration</div>
       <button class="nav-item" onclick="navigate('admin')" id="nav-admin">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
@@ -719,9 +726,6 @@ svg { max-width: 100%; vertical-align: middle; }
       </button>
       <h1 class="page-title">Contribute</h1>
       <p class="page-subtitle">Share past questions and course materials with fellow students.</p>
-
-      <div class="toast success" id="successToast"><span>Success!</span></div>
-      <div class="toast error" id="errorToast"><span>Error!</span></div>
 
       <div class="tab-bar">
         <button class="tab active" data-tab="question" onclick="switchTab('question')">Add Question</button>
@@ -1272,7 +1276,7 @@ svg { max-width: 100%; vertical-align: middle; }
     </div>
 
     <!-- ─── Admin Panel ─── -->
-    <div class="view" id="view-admin">
+    <div class="view" id="view-admin" data-role="admin">
       <button class="back-btn" onclick="navigate('dashboard')">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
         Back to Dashboard
@@ -1302,6 +1306,20 @@ svg { max-width: 100%; vertical-align: middle; }
         <div class="admin-materials-list" id="adminMaterialsList"></div>
       </div>
     </div>
+
+    <!-- ─── App Footer ─── -->
+    <footer class="app-footer">
+      <div class="app-footer-inner">
+        <span class="app-footer-brand">© 2026 NIFES Study Hub · FUT Minna</span>
+        <div class="app-footer-dev">
+          <span>Developed by <strong>debugAyo</strong></span>
+          <a href="https://github.com/debugAyo" target="_blank" rel="noopener noreferrer" class="github-credit-link" title="Visit debugAyo on GitHub" aria-label="debugAyo GitHub Profile">
+            <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
+            <span>@debugAyo</span>
+          </a>
+        </div>
+      </div>
+    </footer>
 
   </main>
   </div> <!-- /.app-body -->
@@ -1483,6 +1501,11 @@ svg { max-width: 100%; vertical-align: middle; }
       </form>
     </div>
   </div>
+
+<!-- ═══ GLOBAL TOAST NOTIFICATIONS ═══ -->
+<div class="toast success" id="successToast" role="status" aria-live="polite"><span>Success!</span></div>
+<div class="toast error" id="errorToast" role="alert" aria-live="assertive"><span>Error!</span></div>
+
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/app/js/config.js"></script>
 <script src="/app/js/seed.js"></script>

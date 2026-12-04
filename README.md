@@ -146,6 +146,13 @@ nifes-study-hub/
 - **Backend**: Supabase (PostgreSQL, Storage, Auth)
 - **Hosting**: Any static site host (Vercel, Netlify, GitHub Pages)
 
+## Security & UX Enhancements
+
+- **Role-Based Access Control (RBAC)** — Admin navigation items and moderation views (`data-role="admin"`) are hidden by default and enforced both in CSS (`body[data-user-role]`) and in client-side navigation guards.
+- **Session Idle Timeout** — Authenticated sessions automatically sign out after 15 minutes of inactivity (`SESSION_IDLE_MS` in `app/js/app.js`) and prompt the user to sign back in.
+- **Client-Side Rate Limiting** — Token-bucket throttling in `app/js/db.js` caps general Supabase requests (5 req/s, burst 12) and authentication attempts (5 req/min, burst 6) with user-visible toast warnings.
+- **Scholar Profile & Avatar Upload** — Supports editable full name, department, and level, plus custom avatar upload (JPG/PNG/WebP, max 2MB) with instant preview, inspection modal, reset-to-monogram, and Supabase persistence.
+
 ## License
 
 MIT

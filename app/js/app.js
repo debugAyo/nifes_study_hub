@@ -75,6 +75,59 @@ var quizEndTime = 0;
 var currentReviewFilter = 'all';
 var deferredPWAInstallPrompt = null;
 
+/* ─── Session Idle Timeout (Security) ────────────── */
+var SESSION_IDLE_MS = 15 * 60 * 1000; // 15 minutes
+var _idleTimerId = null;
+var _idleListenersAttached = false;
+var _lastIdleReset = 0;
+
+function resetIdleTimer() {
+  if (!currentUser) return;
+  var now = Date.now();
+  // Throttle mousemove/scroll resets to at most once every 5 seconds
+  if (now - _lastIdleReset < 5000 && _idleTimerId) return;
+  _lastIdleReset = now;
+  if (_idleTimerId) clearTimeout(_idleTimerId);
+  _idleTimerId = setTimeout(handleIdleTimeout, SESSION_IDLE_MS);
+}
+
+function startIdleTimer() {
+  if (!currentUser) return;
+  if (!_idleListenersAttached) {
+    ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach(function(evt) {
+      window.addEventListener(evt, resetIdleTimer, { passive: true });
+    });
+    _idleListenersAttached = true;
+  }
+  _lastIdleReset = 0;
+  resetIdleTimer();
+}
+
+function stopIdleTimer() {
+  if (_idleTimerId) {
+    clearTimeout(_idleTimerId);
+    _idleTimerId = null;
+  }
+}
+
+async function handleIdleTimeout() {
+  stopIdleTimer();
+  if (!currentUser) return;
+  await dbSignOut();
+  currentUser = null;
+  currentUserProfile = null;
+  currentUserRole = 'user';
+  bookmarkedIds = {};
+  updateAuthUI();
+  showAuthPage();
+  var errEl = document.getElementById('authError');
+  if (errEl) {
+    errEl.textContent = 'Your session expired after 15 minutes of inactivity. Please sign in again.';
+    errEl.classList.add('show');
+  }
+  showToast('error', 'Session timed out due to inactivity.');
+}
+
 /* ─── Init ────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', async function() {
   initSupabase(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -232,6 +285,10 @@ async function refreshMaterials() {
 
 /* ─── Navigation ──────────────────────────────────── */
 function navigate(view) {
+  if (view === 'admin' && currentUserRole !== 'admin' && currentUserRole !== 'superuser') {
+    showToast('error', 'Access denied: Admin privileges required.');
+    view = 'dashboard';
+  }
   document.querySelectorAll('.view').forEach(function(v) { v.classList.remove('active'); });
   var el = document.getElementById('view-' + view);
   if (el) el.classList.add('active');
@@ -298,6 +355,9 @@ function getEffectiveAvatarUrl() {
 /* ─── Auth UI ─────────────────────────────────────── */
 function updateAuthUI() {
   var container = document.getElementById('authContainer');
+  if (document.body) {
+    document.body.setAttribute('data-user-role', currentUser ? (currentUserRole || 'user') : 'guest');
+  }
   if (!container) return;
   if (currentUser) {
     var name = currentUserProfile?.full_name || currentUser.user_metadata?.full_name || currentUser.email?.split('@')[0] || 'User';
@@ -329,6 +389,7 @@ function toggleUserMenu() {
 }
 
 async function handleSignOut() {
+  stopIdleTimer();
   localStorage.removeItem('nifes_guest_mode');
   await dbSignOut();
   currentUser = null;
@@ -342,6 +403,7 @@ async function handleSignOut() {
 }
 
 function showAuthPage() {
+  stopIdleTimer();
   document.getElementById('authPage').classList.remove('hidden');
   document.getElementById('appContainer').style.display = 'none';
   switchAuthTab('signin');
@@ -375,6 +437,7 @@ async function hideAuthPage() {
       } catch (e) {}
       var adminNav = document.getElementById('navAdminSection');
       if (adminNav) adminNav.style.display = (currentUserRole === 'admin' || currentUserRole === 'superuser') ? '' : 'none';
+      startIdleTimer();
     }
     await loadAllData();
     navigate('dashboard');
@@ -586,8 +649,16 @@ async function handleAvatarFileSelect(e) {
   var file = e.target.files && e.target.files[0];
   if (!file) return;
 
+  var validTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  if (!validTypes.includes(file.type)) {
+    showToast('error', 'Unsupported image format. Please use JPG, PNG, or WebP.');
+    e.target.value = '';
+    return;
+  }
+
   if (file.size > 2 * 1024 * 1024) {
-    alert('Image file is too large. Please select an image under 2MB.');
+    showToast('error', 'Image file is too large. Maximum allowed size is 2MB.');
+    e.target.value = '';
     return;
   }
 
@@ -600,12 +671,18 @@ async function handleAvatarFileSelect(e) {
     if (!currentUserProfile) currentUserProfile = {};
     currentUserProfile.avatar_url = base64Data;
 
-    await dbUpdateProfile(currentUser.id, { avatar_url: base64Data });
+    var res = await dbUpdateProfile(currentUser.id, { avatar_url: base64Data });
 
     updateAuthUI();
     renderProfileView();
+    if (res && res.success) {
+      showToast('success', 'Profile avatar updated!');
+    } else if (res && res.error) {
+      showToast('error', res.error);
+    }
   };
   reader.readAsDataURL(file);
+  e.target.value = '';
 }
 
 async function handleResetAvatar() {
@@ -615,9 +692,12 @@ async function handleResetAvatar() {
   localStorage.removeItem('nifes_avatar_' + currentUser.id);
   if (currentUserProfile) currentUserProfile.avatar_url = null;
 
-  await dbUpdateProfile(currentUser.id, { avatar_url: '' });
+  var res = await dbUpdateProfile(currentUser.id, { avatar_url: '' });
   updateAuthUI();
   renderProfileView();
+  if (res && res.success) {
+    showToast('success', 'Avatar reset to default monogram.');
+  }
 }
 
 async function handleSaveProfile(e) {
@@ -672,12 +752,14 @@ async function handleSaveProfile(e) {
       }, 3500);
     }
     updateAuthUI();
+    showToast('success', 'Profile successfully updated!');
   } else {
     if (alertEl) {
       alertEl.textContent = res.error || 'Failed to save profile changes.';
       alertEl.className = 'auth-msg auth-error show';
       alertEl.style.display = 'block';
     }
+    showToast('error', res.error || 'Failed to save profile changes.');
   }
 }
 

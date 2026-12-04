@@ -4,6 +4,31 @@
 
 var supabaseClient = null;
 
+/* ─── Client-Side Token-Bucket Rate Limiter ──────── */
+var _rateBuckets = {
+  api:  { tokens: 12, maxTokens: 12, refillPerSec: 5, lastRefill: Date.now() },
+  auth: { tokens: 6,  maxTokens: 6,  refillPerSec: 5 / 60, lastRefill: Date.now() }
+};
+
+function checkRateLimit(bucketKey) {
+  var key = bucketKey || 'api';
+  var b = _rateBuckets[key] || _rateBuckets.api;
+  var now = Date.now();
+  var elapsedSec = (now - b.lastRefill) / 1000;
+  b.tokens = Math.min(b.maxTokens, b.tokens + elapsedSec * b.refillPerSec);
+  b.lastRefill = now;
+  if (b.tokens < 1) {
+    if (typeof showToast === 'function') {
+      showToast('error', key === 'auth'
+        ? 'Too many authentication attempts. Please wait a minute and try again.'
+        : 'Too many requests. Please wait a moment and try again.');
+    }
+    return false;
+  }
+  b.tokens -= 1;
+  return true;
+}
+
 function initSupabase(url, anonKey) {
   if (supabaseClient) return supabaseClient;
   if (!window.supabase) return null;
@@ -14,6 +39,7 @@ function initSupabase(url, anonKey) {
 async function dbFetchQuestions(filters) {
   filters = filters || {};
   try {
+    if (!checkRateLimit('api')) return { success: false, rateLimited: true, error: 'Too many requests. Please wait a moment.', data: [] };
     if (!supabaseClient) return { success: false, error: 'Supabase not configured', data: [] };
     var query = supabaseClient.from('questions').select('*');
     if (filters.level) query = query.eq('level', filters.level);
@@ -32,6 +58,7 @@ async function dbFetchQuestions(filters) {
 
 async function dbAddQuestion(questionData) {
   try {
+    if (!checkRateLimit('api')) return { success: false, rateLimited: true, error: 'Too many requests. Please wait a moment.' };
     if (!supabaseClient) return { success: false, error: 'Supabase not configured' };
     var user = await supabaseClient.auth.getUser();
     var payload = Object.assign({}, questionData, { 
@@ -49,6 +76,7 @@ async function dbAddQuestion(questionData) {
 async function dbFetchMaterials(filters) {
   filters = filters || {};
   try {
+    if (!checkRateLimit('api')) return { success: false, rateLimited: true, error: 'Too many requests. Please wait a moment.', data: [] };
     if (!supabaseClient) return { success: false, data: [] };
     var query = supabaseClient.from('materials').select('*');
     if (filters.level) query = query.eq('level', filters.level);
@@ -64,6 +92,7 @@ async function dbFetchMaterials(filters) {
 
 async function dbUploadMaterial(file, metadata) {
   try {
+    if (!checkRateLimit('api')) return { success: false, rateLimited: true, error: 'Too many requests. Please wait a moment.' };
     if (!supabaseClient) return { success: false, error: 'Supabase not configured' };
     var userResult = await supabaseClient.auth.getUser();
     var user = userResult.data?.user;
@@ -169,6 +198,7 @@ async function dbSaveQuizSession(sessionData) {
 
 async function dbSignUp(email, password, fullName) {
   try {
+    if (!checkRateLimit('auth')) return { success: false, rateLimited: true, error: 'Too many sign-up attempts. Please wait a minute.' };
     if (!supabaseClient) return { success: false, error: 'Supabase not configured' };
     var result = await supabaseClient.auth.signUp({
       email: email, password: password, options: { data: { full_name: fullName } }
@@ -182,6 +212,7 @@ async function dbSignUp(email, password, fullName) {
 
 async function dbSignIn(email, password) {
   try {
+    if (!checkRateLimit('auth')) return { success: false, rateLimited: true, error: 'Too many sign-in attempts. Please wait a minute.' };
     if (!supabaseClient) return { success: false, error: 'Supabase not configured' };
     var result = await supabaseClient.auth.signInWithPassword({ email: email, password: password });
     if (result.error) throw result.error;
@@ -250,6 +281,7 @@ async function dbGetAuthToken() {
 
 async function dbResetPassword(email) {
   try {
+    if (!checkRateLimit('auth')) return { success: false, rateLimited: true, error: 'Too many reset attempts. Please wait a minute.' };
     if (!supabaseClient) return { success: false, error: 'Supabase not configured' };
     var origin = window.location.origin || 'https://nifes-studyhub.vercel.app';
     var redirectTo = (origin.startsWith('file:') || origin === 'null') ? 'http://localhost:3000/app' : origin + '/app';
@@ -286,6 +318,7 @@ async function dbGetProfile(userId) {
 
 async function dbUpdateProfile(userId, profileData) {
   try {
+    if (!checkRateLimit('api')) return { success: false, rateLimited: true, error: 'Too many requests. Please wait a moment.' };
     if (!supabaseClient) return { success: false, error: 'Supabase not configured' };
     var updates = {};
     if (profileData.full_name !== undefined) updates.full_name = profileData.full_name;
@@ -319,6 +352,10 @@ async function dbUpdateProfile(userId, profileData) {
     console.error('dbUpdateProfile error:', err);
     return { success: false, error: err.message };
   }
+}
+
+async function dbUpdateProfileField(userId, payload) {
+  return dbUpdateProfile(userId, payload);
 }
 
 async function dbFetchAllUsers() {
