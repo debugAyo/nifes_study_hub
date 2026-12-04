@@ -369,7 +369,55 @@ function navigate(view) {
   updateBadges();
 }
 
+/* ─── Level-Tailored Access Helpers ───────────────── */
+function isAdminUser() {
+  return currentUserRole === 'admin' || currentUserRole === 'superuser';
+}
+
+function getUserLevel() {
+  return String(currentUserProfile?.level || currentUser?.user_metadata?.level || '100');
+}
+
+function canAccessLevel(level) {
+  if (!level) return true;
+  if (isAdminUser()) return true;
+  var lvlStr = String(level);
+  if (lvlStr === getUserLevel()) return true;
+  var allowed = currentUserProfile?.allowed_levels;
+  if (Array.isArray(allowed) && allowed.map(String).includes(lvlStr)) return true;
+  return false;
+}
+
+function getAccessibleQuestions() {
+  if (isAdminUser()) return questions;
+  return questions.filter(function(q) { return canAccessLevel(q.level); });
+}
+
+function getAccessibleMaterials() {
+  if (isAdminUser()) return materials;
+  return materials.filter(function(m) { return canAccessLevel(m.level); });
+}
+
+function updateLevelLocksUI() {
+  ['100', '200', '300', '400', '500'].forEach(function(l) {
+    var navBtn = document.getElementById('nav-' + l);
+    var mobBtn = document.getElementById('mob-' + l);
+    var allowed = canAccessLevel(l);
+    if (navBtn) {
+      navBtn.classList.toggle('nav-level-locked', !allowed);
+      navBtn.title = allowed ? (l + ' Level Past Questions') : (l + ' Level requires Admin approval');
+    }
+    if (mobBtn) {
+      mobBtn.classList.toggle('nav-level-locked', !allowed);
+    }
+  });
+}
+
 function navigatePQ(level) {
+  if (!canAccessLevel(level)) {
+    showToast('error', level + ' Level archive requires Admin approval. You are currently registered in ' + getUserLevel() + ' Level.');
+    return;
+  }
   currentLevel = level;
   pqPage = 1;
   navigate('pq');
@@ -829,6 +877,8 @@ async function handleSaveProfile(e) {
       }, 3500);
     }
     updateAuthUI();
+    updateLevelLocksUI();
+    updateBadges();
     showToast('success', 'Profile successfully updated!');
   } else {
     if (alertEl) {
@@ -969,6 +1019,7 @@ async function handleSignUp(e) {
   e.preventDefault();
   var name = (document.getElementById('signUpName').value || '').trim();
   var email = (document.getElementById('signUpEmail').value || '').trim();
+  var level = (document.getElementById('signUpLevel')?.value || '').trim();
   var password = (document.getElementById('signUpPassword').value || '').trim();
   var confirm = (document.getElementById('signUpConfirm').value || '').trim();
   var errorEl = document.getElementById('authError');
@@ -984,6 +1035,11 @@ async function handleSignUp(e) {
   }
   if (!email) {
     errorEl.textContent = 'Please enter your university or personal email.';
+    errorEl.classList.add('show');
+    return;
+  }
+  if (!level) {
+    errorEl.textContent = 'Please select your current academic level.';
     errorEl.classList.add('show');
     return;
   }
@@ -1004,7 +1060,7 @@ async function handleSignUp(e) {
   }
 
   try {
-    var res = await dbSignUp(email, password, name);
+    var res = await dbSignUp(email, password, name, level);
     if (res.success) {
       document.getElementById('signUpForm').reset();
 
@@ -1240,19 +1296,31 @@ function renderAdminMaterials() {
 function renderDashboard() {
   var h = new Date().getHours();
   var g = document.getElementById('dashGreeting');
-  if (g) g.textContent = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  var userLvl = getUserLevel();
+  if (g) {
+    g.textContent = (h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening') +
+      (isAdminUser() ? ' · All Levels (Admin)' : ' · ' + userLvl + ' Level Workspace');
+  }
+
+  var visibleQs = getAccessibleQuestions();
 
   var totalEl = document.getElementById('kpi-total');
-  if (totalEl) totalEl.textContent = questions.length;
+  if (totalEl) totalEl.textContent = visibleQs.length;
 
   ['100', '200', '300', '400', '500'].forEach(function(l) {
-    var n = questions.filter(function(q) { return q.level === l; }).length;
     var el = document.getElementById('kpi-' + l);
-    if (el) el.textContent = n;
+    if (!el) return;
+    var kpiCard = el.closest('.kpi');
+    if (canAccessLevel(l)) {
+      if (kpiCard) kpiCard.style.display = '';
+      el.textContent = questions.filter(function(q) { return q.level === l; }).length;
+    } else {
+      if (kpiCard) kpiCard.style.display = 'none';
+    }
   });
 
   var courses = {};
-  questions.forEach(function(q) {
+  visibleQs.forEach(function(q) {
     var key = q.course + '|' + q.level;
     if (!courses[key]) courses[key] = { course: q.course, code: q.code, level: q.level, count: 0 };
     courses[key].count++;
@@ -1263,13 +1331,13 @@ function renderDashboard() {
     var courseList = Object.values(courses);
     if (courseList.length === 0) {
       grid.innerHTML = '<div class="empty-state" style="grid-column:1/-1;padding:36px 16px;text-align:center;border:1px dashed var(--paper-ruled);background:var(--paper-bright);border-radius:2px">' +
-        '<h3 style="font-family:var(--font-serif);margin-bottom:6px">No questions available yet</h3>' +
-        '<p style="font-size:0.85rem;color:var(--ink-muted);margin-bottom:14px">Contribute new past questions to enrich the study hub library.</p>' +
+        '<h3 style="font-family:var(--font-serif);margin-bottom:6px">No ' + sanitize(userLvl) + ' Level questions available yet</h3>' +
+        '<p style="font-size:0.85rem;color:var(--ink-muted);margin-bottom:14px">Contribute new past questions for your level to enrich the study hub library.</p>' +
         '<button class="btn-primary" onclick="navigate(\'add\')">Contribute Question</button>' +
         '</div>';
     } else {
       grid.innerHTML = courseList.map(function(c) {
-        var years = [...new Set(questions.filter(function(q) { return q.level === c.level && q.course === c.course; }).map(function(q) { return q.year; }).filter(Boolean))].join(', ') || 'Multiple years';
+        var years = [...new Set(visibleQs.filter(function(q) { return q.level === c.level && q.course === c.course; }).map(function(q) { return q.year; }).filter(Boolean))].join(', ') || 'Multiple years';
         return '<div class="course-card" onclick="filterByCourse(\'' + c.level + '\',\'' + sanitize(c.course).replace(/'/g, "\\'") + '\')">' +
           '<div class="course-card-top"><span class="course-chip chip-' + c.level + '">' + c.level + 'L</span><span class="course-pq-count">' + c.count + ' PQ</span></div>' +
           '<div class="course-title">' + sanitize(c.course) + '</div>' +
@@ -1306,8 +1374,9 @@ function renderQuizHistory() {
 function renderDashboardMaterials() {
   var container = document.getElementById('dashboardMaterials');
   if (!container) return;
-  if (!materials.length) { container.innerHTML = ''; return; }
-  var recent = materials.slice(0, 6);
+  var visibleMats = getAccessibleMaterials();
+  if (!visibleMats.length) { container.innerHTML = ''; return; }
+  var recent = visibleMats.slice(0, 6);
   container.innerHTML = '<div style="margin-top:var(--space-10)">' +
     '<h2 class="section-heading">Recent Course Materials</h2>' +
     '<p class="section-desc">Lecture notes, PDFs, and study guides shared by students.</p>' +
@@ -1958,9 +2027,20 @@ function loadMatricNumber() {
 
 function populateQuizFilters() {
   var lSel = document.getElementById('quizLevel');
-  if (lSel) lSel.innerHTML = '<option value="">Select Level</option><option value="100">100 Level</option><option value="200">200 Level</option><option value="300">300 Level</option>';
-  var cSel = document.getElementById('quizCourse');
-  if (cSel) cSel.innerHTML = '<option value="">All Courses</option>';
+  var allLevels = ['100', '200', '300', '400', '500'];
+  var allowedLevels = allLevels.filter(function(l) { return canAccessLevel(l); });
+  if (lSel) {
+    if (isAdminUser() || allowedLevels.length > 1) {
+      lSel.innerHTML = '<option value="">Select Level</option>' +
+        allowedLevels.map(function(l) { return '<option value="' + l + '">' + l + ' Level</option>'; }).join('');
+      lSel.value = getUserLevel();
+    } else {
+      var myLvl = getUserLevel();
+      lSel.innerHTML = '<option value="' + myLvl + '" selected>' + myLvl + ' Level (Your Level)</option>';
+      lSel.value = myLvl;
+    }
+  }
+  onQuizLevelChange();
 }
 
 function onQuizLevelChange() {
@@ -1986,6 +2066,10 @@ function startQuiz() {
   quizDurationMins = parseInt(document.getElementById('quizDuration')?.value || '15', 10);
 
   if (!level) { showToast('error', 'Please select a level.'); return; }
+  if (!canAccessLevel(level)) {
+    showToast('error', level + ' Level CBT questions require Admin approval.');
+    return;
+  }
   if (matric) localStorage.setItem('nifes_matric', matric);
 
   var pool = questions.filter(function(q) { return q.level === level; });
@@ -2493,13 +2577,20 @@ function shuffleArray(arr) {
 
 /* ─── Materials View ──────────────────────────────── */
 function renderMaterialsView() {
-  var levelFilter = document.getElementById('matFilterLevel')?.value || '';
+  var accessibleMats = getAccessibleMaterials();
+  var matLvlSel = document.getElementById('matFilterLevel');
+  if (matLvlSel && !isAdminUser()) {
+    var myLvl = getUserLevel();
+    matLvlSel.innerHTML = '<option value="' + myLvl + '" selected>' + myLvl + ' Level (Your Level)</option>';
+    matLvlSel.value = myLvl;
+  }
+  var levelFilter = matLvlSel?.value || '';
   var courseFilter = document.getElementById('matFilterCourse')?.value || '';
 
-  // Populate course dropdown from materials
+  // Populate course dropdown from accessible materials
   var courseSel = document.getElementById('matFilterCourse');
   if (courseSel) {
-    var courses = [...new Set(materials.map(function(m) { return m.course; }))].sort();
+    var courses = [...new Set(accessibleMats.map(function(m) { return m.course; }))].sort();
     var prev = courseSel.value;
     courseSel.innerHTML = '<option value="">All Courses</option>' + courses.map(function(c) {
       return '<option value="' + sanitize(c) + '"' + (c === prev ? ' selected' : '') + '>' + sanitize(c) + '</option>';
@@ -2507,7 +2598,7 @@ function renderMaterialsView() {
     if (prev) courseSel.value = prev;
   }
 
-  var filtered = materials.filter(function(m) {
+  var filtered = accessibleMats.filter(function(m) {
     if (levelFilter && m.level !== levelFilter) return false;
     if (courseFilter && m.course !== courseFilter) return false;
     return true;
@@ -2547,7 +2638,7 @@ function toggleSearch() {
 function handleSearch(val) {
   if (!val.trim()) { navigate('dashboard'); return; }
   var q = val.toLowerCase();
-  var results = questions.filter(function(qu) {
+  var results = getAccessibleQuestions().filter(function(qu) {
     return qu.question.toLowerCase().includes(q) || qu.course.toLowerCase().includes(q) ||
       (qu.topic || '').toLowerCase().includes(q) || (qu.answer || '').toLowerCase().includes(q);
   });
@@ -2560,13 +2651,18 @@ function handleSearch(val) {
 
 /* ─── Badges ──────────────────────────────────────── */
 function updateBadges() {
+  updateLevelLocksUI();
   ['100', '200', '300', '400', '500'].forEach(function(l) {
-    var n = questions.filter(function(q) { return q.level === l; }).length;
     var el = document.getElementById('badge-' + l);
-    if (el) el.textContent = n;
+    if (!el) return;
+    if (canAccessLevel(l)) {
+      el.textContent = questions.filter(function(q) { return q.level === l; }).length;
+    } else {
+      el.textContent = '🔒';
+    }
   });
   var matsEl = document.getElementById('badge-materials');
-  if (matsEl) matsEl.textContent = materials.length;
+  if (matsEl) matsEl.textContent = getAccessibleMaterials().length;
 }
 
 /* ─── Toast ───────────────────────────────────────── */

@@ -2,7 +2,7 @@
    NIFES Study Hub — Service Worker (PWA Offline Engine)
    ══════════════════════════════════════════════════ */
 
-const CACHE_NAME = 'nifes-study-hub-v3.8.0';
+const CACHE_NAME = 'nifes-study-hub-v3.9.0';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -97,7 +97,21 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // App shell and static assets (CSS, JS, images, fonts): Stale-While-Revalidate
+  // App CSS & JS assets: Network-First so UI & security updates apply immediately
+  if (url.pathname.endsWith('.css') || url.pathname.endsWith('.js')) {
+    event.respondWith(
+      fetch(req).then((networkResponse) => {
+        if (networkResponse && networkResponse.status === 200) {
+          const responseToCache = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, responseToCache));
+        }
+        return networkResponse;
+      }).catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // Other static assets (images, fonts, icons): Stale-While-Revalidate
   event.respondWith(
     caches.match(req).then((cachedResponse) => {
       const fetchPromise = fetch(req).then((networkResponse) => {

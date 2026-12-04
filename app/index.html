@@ -33,7 +33,7 @@ svg { max-width: 100%; vertical-align: middle; }
 .sr-only { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 .sr-only:focus { position: fixed !important; top: 12px !important; left: 12px !important; width: auto !important; height: auto !important; padding: 8px 14px !important; clip: auto !important; background: #161816 !important; color: #fbfaf6 !important; z-index: 99999 !important; font-size: 12px !important; border-radius: 2px !important; text-decoration: none !important; }
 </style>
-<link rel="stylesheet" href="/app/css/styles.css">
+<link rel="stylesheet" href="/app/css/styles.css?v=3.9.0">
 </head>
 <body>
 <a href="#main" class="sr-only">Skip to content</a>
@@ -90,6 +90,19 @@ svg { max-width: 100%; vertical-align: middle; }
       <div class="form-group">
         <label class="form-label" for="signUpEmail">Email</label>
         <input class="form-input" type="email" id="signUpEmail" required placeholder="you@example.com" autocomplete="username">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="signUpLevel">Academic Level</label>
+        <select class="form-select" id="signUpLevel" required>
+          <option value="">Select your level</option>
+          <option value="100">100 Level</option>
+          <option value="200">200 Level</option>
+          <option value="300">300 Level</option>
+          <option value="400">400 Level</option>
+          <option value="500">500 Level</option>
+          <option value="400">400 Level</option>
+          <option value="500">500 Level</option>
+        </select>
       </div>
       <div class="form-group">
         <label class="form-label" for="signUpPassword">Password</label>
@@ -431,6 +444,8 @@ svg { max-width: 100%; vertical-align: middle; }
           <option value="100">100 Level</option>
           <option value="200">200 Level</option>
           <option value="300">300 Level</option>
+          <option value="400">400 Level</option>
+          <option value="500">500 Level</option>
         </select>
         <select class="filter-select" id="matFilterCourse" onchange="renderMaterialsView()">
           <option value="">All Courses</option>
@@ -1572,10 +1587,10 @@ svg { max-width: 100%; vertical-align: middle; }
 <div class="toast error" id="errorToast" role="alert" aria-live="assertive"><span>Error!</span></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="/app/js/config.js"></script>
-<script src="/app/js/seed.js"></script>
-<script src="/app/js/db.js"></script>
-<script src="/app/js/tools.js"></script>
-<script src="/app/js/app.js"></script>
+<script src="/app/js/config.js?v=3.9.0"></script>
+<script src="/app/js/seed.js?v=3.9.0"></script>
+<script src="/app/js/db.js?v=3.9.0"></script>
+<script src="/app/js/tools.js?v=3.9.0"></script>
+<script src="/app/js/app.js?v=3.9.0"></script>
 </body>
 </html>

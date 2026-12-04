@@ -196,12 +196,14 @@ async function dbSaveQuizSession(sessionData) {
   }
 }
 
-async function dbSignUp(email, password, fullName) {
+async function dbSignUp(email, password, fullName, level) {
   try {
     if (!checkRateLimit('auth')) return { success: false, rateLimited: true, error: 'Too many sign-up attempts. Please wait a minute.' };
     if (!supabaseClient) return { success: false, error: 'Supabase not configured' };
     var result = await supabaseClient.auth.signUp({
-      email: email, password: password, options: { data: { full_name: fullName } }
+      email: email,
+      password: password,
+      options: { data: { full_name: fullName, level: level || '100' } }
     });
     if (result.error) throw result.error;
     return { success: true, data: result.data };
@@ -312,9 +314,15 @@ async function dbGetProfile(userId) {
       var user = await supabaseClient.auth.getUser();
       var meta = user?.data?.user?.user_metadata;
       var fullName = meta?.full_name || meta?.name || user?.data?.user?.email?.split('@')[0] || 'Scholar';
+      var userLevel = meta?.level || '100';
       var insertRes = await supabaseClient.from('profiles').insert({
-        id: userId, full_name: fullName, role: 'user'
+        id: userId, full_name: fullName, role: 'user', level: userLevel
       }).select().maybeSingle();
+      if (insertRes.error && insertRes.error.message && insertRes.error.message.includes('column')) {
+        insertRes = await supabaseClient.from('profiles').insert({
+          id: userId, full_name: fullName, role: 'user'
+        }).select().maybeSingle();
+      }
       if (insertRes.error) throw insertRes.error;
       return { success: true, data: insertRes.data };
     }
