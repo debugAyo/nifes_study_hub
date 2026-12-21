@@ -1,4 +1,5 @@
 import React from "react";
+import Link from "next/link";
 
 export function DevFooter({ compact = false }: { compact?: boolean }) {
   return (
@@ -10,9 +11,16 @@ export function DevFooter({ compact = false }: { compact?: boolean }) {
       }}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="font-mono-code">
-          © 2026 NIFES Study Hub · Federal University of Technology, Minna
-        </span>
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="font-mono-code">
+            © 2026 NIFES Study Hub · Federal University of Technology, Minna
+          </span>
+          <span className="inline-flex items-center gap-2 font-mono-code">
+            <Link href="/privacy" className="underline hover:opacity-80">Privacy</Link>
+            <span>·</span>
+            <Link href="/terms" className="underline hover:opacity-80">Terms</Link>
+          </span>
+        </div>
         <div className="inline-flex items-center gap-2.5 flex-wrap" style={{ color: "var(--ink-soft)" }}>
           <span>
             Developed by <strong style={{ color: "var(--ink)" }}>debugAyo</strong>
