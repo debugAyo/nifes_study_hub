@@ -1,0 +1,137 @@
+import { NextRequest, NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { getDb } from "@/db";
+import { profiles, questions, levelRequests, VALID_LEVELS } from "@/db/schema";
+import { requireProfile, isAdminRole } from "@/lib/auth";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { uploadToR2 } from "@/lib/r2";
+
+const patchSchema = z.object({
+  fullName: z.string().min(1).max(120).optional(),
+  department: z.string().max(120).optional(),
+  level: z.enum(VALID_LEVELS).optional(),
+  avatarUrl: z.string().max(2048).nullable().optional(),
+});
+
+export async function GET() {
+  const profile = await requireProfile();
+  if (!profile) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const db = getDb();
+  const [myQuestions, myLevelReqs] = await Promise.all([
+    db.select().from(questions).where(eq(questions.userId, profile.clerkId)),
+    db.select().from(levelRequests).where(eq(levelRequests.userId, profile.clerkId)),
+  ]);
+
+  return NextResponse.json({
+    profile,
+    myQuestions,
+    myLevelRequests: myLevelReqs,
+  });
+}
+
+export async function PATCH(req: NextRequest) {
+  const profile = await requireProfile();
+  if (!profile) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rl = checkRateLimit(`profile:${profile.clerkId}`, 20, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many profile updates. Please wait a moment." },
+      { status: 429 }
+    );
+  }
+
+  const body = await req.json().catch(() => null);
+  const parsed = patchSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid profile payload", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const updates: Partial<typeof profiles.$inferInsert> = {
+    updatedAt: new Date(),
+  };
+
+  if (parsed.data.fullName !== undefined) updates.fullName = parsed.data.fullName.trim();
+  if (parsed.data.department !== undefined) updates.department = parsed.data.department.trim();
+  if (parsed.data.avatarUrl !== undefined) updates.avatarUrl = parsed.data.avatarUrl;
+
+  // Server-enforced level lock:
+  // - Admins/Superusers can change level anytime
+  // - Regular scholars can ONLY set their level once during initial onboarding (!levelLocked)
+  if (parsed.data.level !== undefined) {
+    if (isAdminRole(profile.role)) {
+      updates.level = parsed.data.level;
+    } else if (!profile.levelLocked) {
+      updates.level = parsed.data.level;
+      updates.levelLocked = true;
+    } else if (parsed.data.level !== profile.level) {
+      return NextResponse.json(
+        { error: "Your academic level is locked. Submit a Level Upgrade Request for Admin approval." },
+        { status: 403 }
+      );
+    }
+  }
+
+  const db = getDb();
+  const [updated] = await db
+    .update(profiles)
+    .set(updates)
+    .where(eq(profiles.clerkId, profile.clerkId))
+    .returning();
+
+  return NextResponse.json({ profile: updated });
+}
+
+export async function POST(req: NextRequest) {
+  // Custom Avatar upload to Cloudflare R2 (<= 2MB, JPEG/PNG/WebP)
+  const profile = await requireProfile();
+  if (!profile) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rl = checkRateLimit(`avatar:${profile.clerkId}`, 10, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many avatar uploads. Please wait." }, { status: 429 });
+  }
+
+  const formData = await req.formData();
+  const file = formData.get("avatar") as File | null;
+  if (!file) {
+    return NextResponse.json({ error: "No avatar file provided." }, { status: 400 });
+  }
+
+  const validTypes = ["image/jpeg", "image/png", "image/webp"];
+  if (!validTypes.includes(file.type)) {
+    return NextResponse.json({ error: "Only JPG, PNG, and WebP images are supported." }, { status: 400 });
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    return NextResponse.json({ error: "Avatar file must be under 2MB." }, { status: 400 });
+  }
+
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const { publicUrl } = await uploadToR2({
+    folder: "avatars",
+    userId: profile.clerkId,
+    fileName: file.name,
+    contentType: file.type,
+    body: buffer,
+  });
+
+  const db = getDb();
+  const [updated] = await db
+    .update(profiles)
+    .set({ avatarUrl: publicUrl, updatedAt: new Date() })
+    .where(eq(profiles.clerkId, profile.clerkId))
+    .returning();
+
+  return NextResponse.json({ profile: updated, avatarUrl: publicUrl });
+}
