@@ -1,4 +1,6 @@
-import "dotenv/config";
+try {
+  process.loadEnvFile(".env.local");
+} catch {}
 import { getDb } from "./index";
 import { questions } from "./schema";
 
