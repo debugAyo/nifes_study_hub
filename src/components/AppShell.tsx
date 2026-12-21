@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { UserButton, useClerk } from "@clerk/nextjs";
+import { UserButton, useAuth, useClerk } from "@clerk/nextjs";
 import {
   BookCheck,
   LayoutDashboard,
@@ -70,18 +70,52 @@ const SESSION_IDLE_MS = 15 * 60 * 1000;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { isLoaded, isSignedIn, getToken } = useAuth();
   const { signOut } = useClerk();
   const { showToast } = useToast();
 
   const [profile, setProfile] = useState<ScholarProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [authReady, setAuthReady] = useState(false);
   const [online, setOnline] = useState(true);
   const [onboardingLevel, setOnboardingLevel] = useState("100");
   const [savingOnboarding, setSavingOnboarding] = useState(false);
 
+  // Ensure every /api/* fetch carries a fresh Clerk Bearer JWT before rendering child pages
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) {
+      setAuthReady(false);
+      return;
+    }
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+      if (urlStr.startsWith("/api/")) {
+        const token = await getToken().catch(() => null);
+        if (token) {
+          const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+          if (!headers.has("Authorization")) {
+            headers.set("Authorization", `Bearer ${token}`);
+          }
+          return origFetch(input, { ...init, headers });
+        }
+      }
+      return origFetch(input, init);
+    };
+    setAuthReady(true);
+    return () => {
+      window.fetch = origFetch;
+      setAuthReady(false);
+    };
+  }, [isLoaded, isSignedIn, getToken]);
+
   const refreshProfile = useCallback(async () => {
+    if (!isLoaded || !isSignedIn) return;
     try {
-      const res = await fetch("/api/profile");
+      const token = await getToken().catch(() => null);
+      const res = await fetch("/api/profile", {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       if (res.ok) {
         const json = await res.json();
         setProfile(json.profile || null);
@@ -91,11 +125,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isLoaded, isSignedIn, getToken]);
 
   useEffect(() => {
+    if (!isLoaded) return;
+    if (!isSignedIn) {
+      window.location.replace("/sign-in");
+      return;
+    }
     refreshProfile();
-  }, [refreshProfile]);
+  }, [isLoaded, isSignedIn, refreshProfile]);
 
   // Network indicator
   useEffect(() => {
@@ -183,6 +222,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const needsLevelOnboarding = Boolean(profile && !profile.levelLocked && !isAdmin);
+
+  if (!isLoaded || !isSignedIn || !authReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6">
+        <div className="surface-card p-6 text-center space-y-2">
+          <div className="font-serif-editorial text-lg font-semibold">Loading NIFES Study Hub…</div>
+          <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
+            Verifying your scholar session…
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <ProfileContext.Provider

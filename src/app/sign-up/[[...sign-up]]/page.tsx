@@ -27,10 +27,7 @@ export default function SignUpPage() {
 
   useEffect(() => {
     if (isLoaded && isSignedIn) {
-      const hasBounce = typeof window !== "undefined" && window.location.search.includes("redirect_url=");
-      if (!hasBounce) {
-        window.location.replace("/app");
-      }
+      window.location.replace("/app");
     }
   }, [isLoaded, isSignedIn]);
 
