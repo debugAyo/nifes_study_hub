@@ -1,33 +1,193 @@
+"use client";
+
+import React, { useState } from "react";
 import Link from "next/link";
-import { SignIn } from "@clerk/nextjs";
-import { BookCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useSignIn } from "@clerk/nextjs";
+import { BookCheck, Eye, EyeOff } from "lucide-react";
 import { DevFooter } from "@/components/DevFooter";
+import { ThemePickerDropdown } from "@/components/ThemeProvider";
 
 export default function SignInPage() {
+  const { signIn, errors, fetchStatus } = useSignIn();
+  const router = useRouter();
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [localError, setLocalError] = useState("");
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError("");
+
+    try {
+      const { error } = await signIn.password({
+        emailAddress: email.trim(),
+        password,
+      });
+
+      if (error) {
+        setLocalError(error.longMessage || error.message || "Incorrect email or password.");
+        return;
+      }
+
+      if (signIn.status === "complete") {
+        await signIn.finalize({
+          navigate: async ({ decorateUrl }) => {
+            const url = decorateUrl("/app");
+            if (url.startsWith("http")) window.location.href = url;
+            else router.push(url);
+          },
+        });
+      } else {
+        setLocalError("Additional verification is required. Please check your email.");
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Unable to sign in. Please try again.";
+      setLocalError(msg);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setLocalError("");
+    try {
+      const { error } = await signIn.sso({
+        strategy: "oauth_google",
+        redirectUrl: "/app",
+        redirectCallbackUrl: "/sso-callback",
+      });
+      if (error) {
+        setLocalError(error.longMessage || error.message || "Google sign-in failed.");
+      }
+    } catch (err: unknown) {
+      setLocalError(err instanceof Error ? err.message : "Google sign-in failed.");
+    }
+  };
+
+  const busy = fetchStatus === "fetching";
+  const displayError = localError || errors?.global?.[0]?.message || "";
+
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-6">
-      <Link href="/" className="flex items-center gap-2.5 mb-6">
-        <span
-          className="w-9 h-9 rounded-xs inline-flex items-center justify-center"
-          style={{
-            backgroundColor: "var(--sage-light)",
-            color: "var(--sage)",
-            border: "1px solid var(--paper-ruled)",
-          }}
-        >
-          <BookCheck className="w-5 h-5" />
-        </span>
-        <span className="font-bold text-lg">
-          NIFES{" "}
-          <span className="font-serif-editorial italic font-normal" style={{ color: "var(--sage)" }}>
-            Study Hub
-          </span>
-        </span>
-      </Link>
+      <div className="w-full max-w-md">
+        <div className="flex items-center justify-between mb-6">
+          <Link href="/" className="flex items-center gap-2.5">
+            <span
+              className="w-9 h-9 rounded-xs inline-flex items-center justify-center"
+              style={{
+                backgroundColor: "var(--sage-light)",
+                color: "var(--sage)",
+                border: "1px solid var(--paper-ruled)",
+              }}
+            >
+              <BookCheck className="w-5 h-5" />
+            </span>
+            <span className="font-bold text-lg">
+              NIFES{" "}
+              <span className="font-serif-editorial italic font-normal" style={{ color: "var(--sage)" }}>
+                Study Hub
+              </span>
+            </span>
+          </Link>
+          <ThemePickerDropdown />
+        </div>
 
-      <SignIn routing="path" path="/sign-in" signUpUrl="/sign-up" forceRedirectUrl="/app" />
+        <div className="surface-card p-7 space-y-5">
+          <div>
+            <h1 className="font-serif-editorial text-2xl font-semibold">Welcome Back</h1>
+            <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
+              Sign in to access past questions, CBT practice tests, and course materials.
+            </p>
+          </div>
 
-      <div className="w-full max-w-md mt-6">
+          {displayError && (
+            <div
+              className="p-3 rounded-xs text-xs font-medium"
+              style={{
+                backgroundColor: "var(--red-light)",
+                color: "var(--red)",
+                border: "1px solid var(--red)",
+              }}
+            >
+              {displayError}
+            </div>
+          )}
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleGoogleSignIn}
+            className="btn-outline w-full py-2.5"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 0 1-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z" />
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
+            </svg>
+            Continue with Google
+          </button>
+
+          <div className="flex items-center gap-3 text-xs" style={{ color: "var(--ink-muted)" }}>
+            <div className="flex-1 h-px" style={{ backgroundColor: "var(--paper-ruled)" }} />
+            <span>or sign in with email</span>
+            <div className="flex-1 h-px" style={{ backgroundColor: "var(--paper-ruled)" }} />
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="field-label" htmlFor="signInEmail">Email Address</label>
+              <input
+                id="signInEmail"
+                type="email"
+                required
+                autoComplete="email"
+                placeholder="you@example.com"
+                className="field-input"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="field-label" htmlFor="signInPass">Password</label>
+              <div className="relative">
+                <input
+                  id="signInPass"
+                  type={showPassword ? "text" : "password"}
+                  required
+                  autoComplete="current-password"
+                  placeholder="••••••••"
+                  className="field-input pr-10"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 cursor-pointer"
+                  style={{ color: "var(--ink-muted)" }}
+                  aria-label="Toggle password visibility"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button type="submit" disabled={busy} className="btn-ink w-full py-2.5">
+              {busy ? "Signing in…" : "Sign In"}
+            </button>
+          </form>
+
+          <p className="text-center text-xs pt-2" style={{ color: "var(--ink-muted)" }}>
+            Don&apos;t have an account?{" "}
+            <Link href="/sign-up" className="font-semibold underline" style={{ color: "var(--sage)" }}>
+              Create one
+            </Link>
+          </p>
+        </div>
+
         <DevFooter compact />
       </div>
     </div>
