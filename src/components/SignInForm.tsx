@@ -7,6 +7,40 @@ import { BookCheck, Eye, EyeOff, ArrowRight, LogOut, ShieldCheck, Mail } from "l
 import { DevFooter } from "@/components/DevFooter";
 import { ThemePickerDropdown } from "@/components/ThemeProvider";
 
+interface ClerkErrorItem {
+  longMessage?: string;
+  message?: string;
+  code?: string;
+}
+
+interface Core3SignIn {
+  status?: string | null;
+  reset?: () => void | Promise<unknown>;
+  create: (params: { identifier: string; strategy?: string }) => Promise<{ error?: unknown }>;
+  password: (params: { emailAddress: string; password: string }) => Promise<{ error?: unknown }>;
+  sso: (params: {
+    strategy: "oauth_google";
+    redirectUrl: string;
+    redirectCallbackUrl: string;
+  }) => Promise<{ error?: unknown }>;
+  emailCode: {
+    sendCode: () => Promise<{ error?: unknown }>;
+    verifyCode: (params: { code: string }) => Promise<{ error?: unknown }>;
+  };
+  finalize: (params?: {
+    navigate?: (opts: { decorateUrl: (url: string) => string }) => void | Promise<void>;
+  }) => Promise<{ error?: unknown }>;
+}
+
+interface Core3UseSignInReturn {
+  signIn?: Core3SignIn;
+  errors?: {
+    global?: ClerkErrorItem[];
+    fields?: Record<string, ClerkErrorItem | undefined>;
+  };
+  fetchStatus?: string;
+}
+
 function isAlreadySignedInMsg(msg?: string) {
   return Boolean(msg && msg.toLowerCase().includes("already signed in"));
 }
@@ -18,7 +52,8 @@ function isStrategyMismatchMsg(msg?: string) {
     lower.includes("verification strategy") ||
     lower.includes("strategy is not valid") ||
     lower.includes("password is not set") ||
-    lower.includes("does not have a password")
+    lower.includes("does not have a password") ||
+    lower.includes("invalid strategy")
   );
 }
 
@@ -28,7 +63,7 @@ function extractClerkError(err: unknown, fallback: string): string {
     const maybe = err as {
       longMessage?: string;
       message?: string;
-      errors?: Array<{ longMessage?: string; message?: string }>;
+      errors?: ClerkErrorItem[];
     };
     if (maybe.longMessage) return maybe.longMessage;
     if (maybe.message) return maybe.message;
@@ -45,9 +80,14 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
 
   const { isLoaded, isSignedIn } = useAuth();
   const { signOut } = useClerk();
-  const { signIn, errors, fetchStatus } = useSignIn();
+  const signInHook = useSignIn() as unknown as Core3UseSignInReturn;
+  const signIn = signInHook.signIn;
+  const errors = signInHook.errors;
+  const fetchStatus = signInHook.fetchStatus;
 
-  const [mode, setMode] = useState<"password" | "code" | "verify">("password");
+  const [mode, setMode] = useState<"code" | "password" | "verify">(
+    isAdminPortal ? "code" : "password"
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -62,15 +102,25 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
     }
   }, [isLoaded, isSignedIn]);
 
+  const resetSignInAttempt = async () => {
+    if (!signIn || typeof signIn.reset !== "function") return;
+    try {
+      await Promise.resolve(signIn.reset());
+    } catch {
+      // Ignore reset errors if no active attempt exists
+    }
+  };
+
   const sendOtpToEmail = async (targetEmail: string, autoFallbackNotice?: string) => {
     if (!signIn) {
       setLocalError("Authentication service is still loading. Please try again in a second.");
       return;
     }
 
-    const createRes = (await signIn.create({ identifier: targetEmail })) as
-      | { error?: unknown }
-      | undefined;
+    // Clear any stale/expired OAuth sign-in state so email_code is accepted cleanly
+    await resetSignInAttempt();
+
+    const createRes = await signIn.create({ identifier: targetEmail });
     if (createRes?.error) {
       const msg = extractClerkError(createRes.error, "Could not find an account for that email.");
       if (isAlreadySignedInMsg(msg)) {
@@ -91,7 +141,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
 
     setLocalError("");
     setInfoNotice(
-      autoFallbackNotice || `We sent a 6-digit verification code to ${targetEmail}.`
+      autoFallbackNotice || `We sent a 6-digit sign-in code to ${targetEmail}.`
     );
     setCode("");
     setMode("verify");
@@ -110,6 +160,9 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
     const cleanEmail = email.trim();
 
     try {
+      // Clear any leftover OAuth attempt before attempting password authentication
+      await resetSignInAttempt();
+
       const { error } = await signIn.password({
         emailAddress: cleanEmail,
         password,
@@ -124,7 +177,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
         if (isStrategyMismatchMsg(msg)) {
           await sendOtpToEmail(
             cleanEmail,
-            `This account was created with Google (no password set). We sent a 6-digit sign-in code to ${cleanEmail}.`
+            `Your account has no separate password set (Google/Email account). We sent a 6-digit sign-in code to ${cleanEmail} instead.`
           );
           return;
         }
@@ -141,7 +194,6 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
         return;
       }
 
-      // Account requires Client Trust / second-factor email verification
       const sendRes = await signIn.emailCode.sendCode();
       if (sendRes?.error) {
         setLocalError(
@@ -161,7 +213,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
       if (isStrategyMismatchMsg(msg)) {
         await sendOtpToEmail(
           cleanEmail,
-          `This account was created with Google (no password set). We sent a 6-digit sign-in code to ${cleanEmail}.`
+          `Your account has no separate password set (Google/Email account). We sent a 6-digit sign-in code to ${cleanEmail} instead.`
         ).catch(() => setLocalError(msg));
         return;
       }
@@ -233,6 +285,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
 
     setGoogleRedirecting(true);
     try {
+      await resetSignInAttempt();
       if (typeof window !== "undefined") {
         window.sessionStorage.setItem("nifes_auth_origin", selfPath);
       }
@@ -245,7 +298,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
         setGoogleRedirecting(false);
         const msg = extractClerkError(
           res.error,
-          "Google sign-in failed. You can sign in below using a 6-digit email code."
+          "Google sign-in failed. Sign in below using a 6-digit email code."
         );
         if (isAlreadySignedInMsg(msg)) {
           window.location.assign("/app");
@@ -257,7 +310,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
       setGoogleRedirecting(false);
       const msg = extractClerkError(
         err,
-        "Google sign-in failed. You can sign in below using a 6-digit email code."
+        "Google sign-in failed. Sign in below using a 6-digit email code."
       );
       if (isAlreadySignedInMsg(msg)) {
         window.location.assign("/app");
@@ -270,16 +323,16 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
   const busy = fetchStatus === "fetching" || googleRedirecting;
   const clerkReady = Boolean(isLoaded && signIn);
 
-  const fieldErrorMsg =
-    errors?.fields &&
-    Object.values(errors.fields as Record<string, { longMessage?: string; message?: string } | undefined>)
-      .map((f) => f?.longMessage || f?.message)
-      .find(Boolean);
+  const fieldsMap = errors?.fields;
+  const fieldErrorMsg = fieldsMap
+    ? Object.keys(fieldsMap)
+        .map((k) => fieldsMap[k]?.longMessage || fieldsMap[k]?.message)
+        .find(Boolean)
+    : undefined;
 
   const rawGlobalMsg =
     errors?.global?.[0]?.longMessage || errors?.global?.[0]?.message || fieldErrorMsg || "";
 
-  // Suppress raw strategy mismatch message if we already transitioned to OTP verify mode
   const displayError =
     localError || (mode === "verify" && isStrategyMismatchMsg(rawGlobalMsg) ? "" : rawGlobalMsg);
 
@@ -336,9 +389,9 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
           ) : mode === "verify" ? (
             <>
               <div>
-                <h1 className="font-serif-editorial text-2xl font-semibold">Enter Verification Code</h1>
+                <h1 className="font-serif-editorial text-2xl font-semibold">Enter 6-Digit Code</h1>
                 <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
-                  Check your inbox for <strong>{email}</strong> and enter the 6-digit code below.
+                  Check your inbox for <strong>{email}</strong> and enter the verification code below.
                 </p>
               </div>
 
@@ -371,7 +424,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
               <form onSubmit={handleVerifyCode} className="space-y-4">
                 <div>
                   <label className="field-label" htmlFor="signInOtp">
-                    6-Digit Code
+                    Verification Code
                   </label>
                   <input
                     id="signInOtp"
@@ -395,7 +448,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => sendOtpToEmail(email.trim())}
+                  onClick={() => void sendOtpToEmail(email.trim())}
                   className="underline cursor-pointer"
                   style={{ color: "var(--sage)" }}
                 >
@@ -406,12 +459,12 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                   onClick={() => {
                     setLocalError("");
                     setInfoNotice("");
-                    setMode("password");
+                    setMode("code");
                   }}
                   className="underline cursor-pointer"
                   style={{ color: "var(--ink-muted)" }}
                 >
-                  Use another sign-in method
+                  Change email or method
                 </button>
               </div>
             </>
@@ -434,7 +487,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                 </h1>
                 <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
                   {isAdminPortal
-                    ? "Sign in with your authorized NIFES executive or academic admin account."
+                    ? "Sign in with Google or receive a 6-digit sign-in code at your authorized admin email."
                     : "Sign in to access past questions, CBT practice tests, and course materials."}
                 </p>
               </div>
@@ -480,9 +533,22 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
               {mode === "code" ? (
                 <form onSubmit={handleRequestEmailCode} className="space-y-4">
                   <div>
-                    <label className="field-label" htmlFor="signInEmailCode">
-                      Email Address
-                    </label>
+                    <div className="flex items-center justify-between">
+                      <label className="field-label" htmlFor="signInEmailCode">
+                        Email Address
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLocalError("");
+                          setMode("password");
+                        }}
+                        className="text-[11px] underline mb-1 cursor-pointer"
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        Have a password?
+                      </button>
+                    </div>
                     <input
                       id="signInEmailCode"
                       type="email"
@@ -497,22 +563,8 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
 
                   <button type="submit" disabled={busy || !clerkReady} className="btn-ink w-full py-2.5">
                     <Mail className="w-4 h-4" />
-                    {busy ? "Sending code…" : "Email Me a 6-Digit Sign-In Code"}
+                    {busy ? "Sending 6-Digit Code…" : "Send 6-Digit Sign-In Code"}
                   </button>
-
-                  <div className="text-center">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLocalError("");
-                        setMode("password");
-                      }}
-                      className="text-xs underline cursor-pointer"
-                      style={{ color: "var(--ink-muted)" }}
-                    >
-                      Sign in with password instead
-                    </button>
-                  </div>
                 </form>
               ) : (
                 <form onSubmit={handlePasswordSubmit} className="space-y-4">

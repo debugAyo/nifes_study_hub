@@ -11,11 +11,49 @@ function isAlreadySignedInMsg(msg?: string) {
   return Boolean(msg && msg.toLowerCase().includes("already signed in"));
 }
 
+interface ClerkErrorItem {
+  longMessage?: string;
+  message?: string;
+}
+
+interface Core3SignUp {
+  status?: string | null;
+  password: (params: {
+    emailAddress: string;
+    password: string;
+    firstName?: string;
+    lastName?: string;
+  }) => Promise<{ error?: ClerkErrorItem | null }>;
+  verifications: {
+    sendEmailCode: () => Promise<{ error?: ClerkErrorItem | null }>;
+    verifyEmailCode: (params: { code: string }) => Promise<{ error?: ClerkErrorItem | null }>;
+  };
+  finalize: (params?: {
+    navigate?: (opts: { decorateUrl: (url: string) => string }) => void | Promise<void>;
+  }) => Promise<{ error?: ClerkErrorItem | null }>;
+}
+
+interface Core3SignInForSSO {
+  reset?: () => void | Promise<unknown>;
+  sso: (params: {
+    strategy: "oauth_google";
+    redirectUrl: string;
+    redirectCallbackUrl: string;
+  }) => Promise<{ error?: ClerkErrorItem | null }>;
+}
+
 export default function SignUpPage() {
   const { isLoaded, isSignedIn } = useAuth();
   const { signOut } = useClerk();
-  const { signUp, errors, fetchStatus } = useSignUp();
-  const { signIn } = useSignIn();
+  const signUpHook = useSignUp() as unknown as {
+    signUp?: Core3SignUp;
+    errors?: { global?: ClerkErrorItem[] };
+    fetchStatus?: string;
+  };
+  const signUp = signUpHook.signUp;
+  const errors = signUpHook.errors;
+  const fetchStatus = signUpHook.fetchStatus;
+  const { signIn } = useSignIn() as unknown as { signIn?: Core3SignInForSSO };
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -38,6 +76,8 @@ export default function SignUpPage() {
     const parts = fullName.trim().split(/\s+/);
     const firstName = parts[0] || "";
     const lastName = parts.slice(1).join(" ") || "";
+
+    if (!signUp) return;
 
     try {
       const { error } = await signUp.password({
@@ -81,6 +121,8 @@ export default function SignUpPage() {
   const handleVerify = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError("");
+
+    if (!signUp) return;
 
     try {
       const { error } = await signUp.verifications.verifyEmailCode({ code: code.trim() });
