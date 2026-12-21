@@ -3,13 +3,14 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useSignUp } from "@clerk/nextjs";
+import { useSignUp, useSignIn } from "@clerk/nextjs";
 import { BookCheck, Eye, EyeOff } from "lucide-react";
 import { DevFooter } from "@/components/DevFooter";
 import { ThemePickerDropdown } from "@/components/ThemeProvider";
 
 export default function SignUpPage() {
   const { signUp, errors, fetchStatus } = useSignUp();
+  const { signIn } = useSignIn();
   const router = useRouter();
 
   const [fullName, setFullName] = useState("");
@@ -87,15 +88,22 @@ export default function SignUpPage() {
   const handleGoogleSignUp = async () => {
     setLocalError("");
     try {
-      const { error } = await signUp.sso({
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      const res = await signIn.sso({
         strategy: "oauth_google",
-        redirectUrl: "/app",
-        redirectCallbackUrl: "/sso-callback",
+        redirectUrl: `${origin}/app`,
+        redirectCallbackUrl: `${origin}/sso-callback`,
       });
-      if (error) {
-        setLocalError(error.longMessage || error.message || "Google sign-up failed.");
+      if (res?.error) {
+        console.error("Google SSO error:", res.error);
+        setLocalError(
+          res.error.longMessage ||
+            res.error.message ||
+            "Google sign-up failed. Make sure you are on studyhub.nifesfutminna.com.ng."
+        );
       }
     } catch (err: unknown) {
+      console.error("Google SSO exception:", err);
       setLocalError(err instanceof Error ? err.message : "Google sign-up failed.");
     }
   };

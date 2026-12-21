@@ -52,15 +52,22 @@ export default function SignInPage() {
   const handleGoogleSignIn = async () => {
     setLocalError("");
     try {
-      const { error } = await signIn.sso({
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      const res = await signIn.sso({
         strategy: "oauth_google",
-        redirectUrl: "/app",
-        redirectCallbackUrl: "/sso-callback",
+        redirectUrl: `${origin}/app`,
+        redirectCallbackUrl: `${origin}/sso-callback`,
       });
-      if (error) {
-        setLocalError(error.longMessage || error.message || "Google sign-in failed.");
+      if (res?.error) {
+        console.error("Google SSO error:", res.error);
+        setLocalError(
+          res.error.longMessage ||
+            res.error.message ||
+            "Google sign-in failed. Make sure you are on studyhub.nifesfutminna.com.ng."
+        );
       }
     } catch (err: unknown) {
+      console.error("Google SSO exception:", err);
       setLocalError(err instanceof Error ? err.message : "Google sign-in failed.");
     }
   };
