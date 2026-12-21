@@ -1,17 +1,21 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useSignUp, useSignIn } from "@clerk/nextjs";
-import { BookCheck, Eye, EyeOff } from "lucide-react";
+import { useAuth, useClerk, useSignUp, useSignIn } from "@clerk/nextjs";
+import { BookCheck, Eye, EyeOff, ArrowRight, LogOut } from "lucide-react";
 import { DevFooter } from "@/components/DevFooter";
 import { ThemePickerDropdown } from "@/components/ThemeProvider";
 
+function isAlreadySignedInMsg(msg?: string) {
+  return Boolean(msg && msg.toLowerCase().includes("already signed in"));
+}
+
 export default function SignUpPage() {
+  const { isLoaded, isSignedIn } = useAuth();
+  const { signOut } = useClerk();
   const { signUp, errors, fetchStatus } = useSignUp();
   const { signIn } = useSignIn();
-  const router = useRouter();
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -20,6 +24,15 @@ export default function SignUpPage() {
   const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [localError, setLocalError] = useState("");
+
+  useEffect(() => {
+    if (isLoaded && isSignedIn) {
+      const hasBounce = typeof window !== "undefined" && window.location.search.includes("redirect_url=");
+      if (!hasBounce) {
+        window.location.replace("/app");
+      }
+    }
+  }, [isLoaded, isSignedIn]);
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,16 +51,19 @@ export default function SignUpPage() {
       });
 
       if (error) {
-        setLocalError(error.longMessage || error.message || "Could not create account.");
+        const msg = error.longMessage || error.message || "Could not create account.";
+        if (isAlreadySignedInMsg(msg)) {
+          window.location.assign("/app");
+          return;
+        }
+        setLocalError(msg);
         return;
       }
 
       if (signUp.status === "complete") {
         await signUp.finalize({
           navigate: async ({ decorateUrl }) => {
-            const url = decorateUrl("/app");
-            if (url.startsWith("http")) window.location.href = url;
-            else router.push(url);
+            window.location.assign(decorateUrl("/app"));
           },
         });
         return;
@@ -56,7 +72,12 @@ export default function SignUpPage() {
       await signUp.verifications.sendEmailCode();
       setVerifying(true);
     } catch (err: unknown) {
-      setLocalError(err instanceof Error ? err.message : "Could not create account.");
+      const msg = err instanceof Error ? err.message : "Could not create account.";
+      if (isAlreadySignedInMsg(msg)) {
+        window.location.assign("/app");
+        return;
+      }
+      setLocalError(msg);
     }
   };
 
@@ -67,21 +88,29 @@ export default function SignUpPage() {
     try {
       const { error } = await signUp.verifications.verifyEmailCode({ code: code.trim() });
       if (error) {
-        setLocalError(error.longMessage || error.message || "Invalid verification code.");
+        const msg = error.longMessage || error.message || "Invalid verification code.";
+        if (isAlreadySignedInMsg(msg)) {
+          window.location.assign("/app");
+          return;
+        }
+        setLocalError(msg);
         return;
       }
 
       if (signUp.status === "complete") {
         await signUp.finalize({
           navigate: async ({ decorateUrl }) => {
-            const url = decorateUrl("/app");
-            if (url.startsWith("http")) window.location.href = url;
-            else router.push(url);
+            window.location.assign(decorateUrl("/app"));
           },
         });
       }
     } catch (err: unknown) {
-      setLocalError(err instanceof Error ? err.message : "Verification failed.");
+      const msg = err instanceof Error ? err.message : "Verification failed.";
+      if (isAlreadySignedInMsg(msg)) {
+        window.location.assign("/app");
+        return;
+      }
+      setLocalError(msg);
     }
   };
 
@@ -95,16 +124,23 @@ export default function SignUpPage() {
         redirectCallbackUrl: `${origin}/sso-callback`,
       });
       if (res?.error) {
-        console.error("Google SSO error:", res.error);
-        setLocalError(
+        const msg =
           res.error.longMessage ||
-            res.error.message ||
-            "Google sign-up failed. Make sure you are on studyhub.nifesfutminna.com.ng."
-        );
+          res.error.message ||
+          "Google sign-up failed. Make sure you are on studyhub.nifesfutminna.com.ng.";
+        if (isAlreadySignedInMsg(msg)) {
+          window.location.assign("/app");
+          return;
+        }
+        setLocalError(msg);
       }
     } catch (err: unknown) {
-      console.error("Google SSO exception:", err);
-      setLocalError(err instanceof Error ? err.message : "Google sign-up failed.");
+      const msg = err instanceof Error ? err.message : "Google sign-up failed.";
+      if (isAlreadySignedInMsg(msg)) {
+        window.location.assign("/app");
+        return;
+      }
+      setLocalError(msg);
     }
   };
 
@@ -137,7 +173,31 @@ export default function SignUpPage() {
         </div>
 
         <div className="surface-card p-7 space-y-5">
-          {verifying ? (
+          {isLoaded && isSignedIn ? (
+            <div className="space-y-4 text-center py-2">
+              <h1 className="font-serif-editorial text-2xl font-semibold">You&apos;re Signed In</h1>
+              <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
+                Your account session is already active. Continue to your Study Hub dashboard or sign out to create a
+                different account.
+              </p>
+              <div className="flex flex-col gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => window.location.assign("/app")}
+                  className="btn-ink w-full py-2.5"
+                >
+                  Open Study Hub <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => signOut({ redirectUrl: "/sign-up" })}
+                  className="btn-outline w-full py-2.5"
+                >
+                  <LogOut className="w-4 h-4" /> Sign Out &amp; Switch Account
+                </button>
+              </div>
+            </div>
+          ) : verifying ? (
             <>
               <div>
                 <h1 className="font-serif-editorial text-2xl font-semibold">Verify Your Email</h1>
