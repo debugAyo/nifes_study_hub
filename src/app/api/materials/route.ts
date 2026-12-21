@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, desc, eq, inArray, or } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { materials, VALID_LEVELS } from "@/db/schema";
 import { requireProfile, isAdminRole, getAccessibleLevels } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { uploadToR2 } from "@/lib/r2";
+
+// Hard 8 GB total-storage cap (2 GB safety buffer under Cloudflare R2's 10 GB free tier)
+const MAX_TOTAL_STORAGE_BYTES = 8 * 1024 * 1024 * 1024;
 
 const ALLOWED_TYPES = new Set([
   "application/pdf",
@@ -71,6 +74,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unsupported file format." }, { status: 400 });
   }
 
+  const db = getDb();
+  const [usage] = await db
+    .select({ totalBytes: sql<number>`coalesce(sum(${materials.fileSize}), 0)` })
+    .from(materials);
+  const currentTotal = Number(usage?.totalBytes || 0);
+  if (currentTotal + file.size > MAX_TOTAL_STORAGE_BYTES) {
+    return NextResponse.json(
+      { error: "Archive storage quota (8 GB free-tier cap) reached. Contact an Admin." },
+      { status: 507 }
+    );
+  }
+
   const buffer = Buffer.from(await file.arrayBuffer());
   const { key, publicUrl } = await uploadToR2({
     folder: "materials",
@@ -81,7 +96,6 @@ export async function POST(req: NextRequest) {
   });
 
   const status = isAdminRole(profile.role) ? "approved" : "pending";
-  const db = getDb();
   const [created] = await db
     .insert(materials)
     .values({
