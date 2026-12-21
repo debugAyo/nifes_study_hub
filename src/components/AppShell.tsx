@@ -38,6 +38,7 @@ export interface ScholarProfile {
 interface ProfileContextValue {
   profile: ScholarProfile | null;
   loading: boolean;
+  profileError: string | null;
   isAdmin: boolean;
   isSuperuser: boolean;
   canAccessLevel: (level: string) => boolean;
@@ -47,6 +48,7 @@ interface ProfileContextValue {
 const ProfileContext = createContext<ProfileContextValue>({
   profile: null,
   loading: true,
+  profileError: null,
   isAdmin: false,
   isSuperuser: false,
   canAccessLevel: () => false,
@@ -76,6 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [profile, setProfile] = useState<ScholarProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [online, setOnline] = useState(true);
   const [onboardingLevel, setOnboardingLevel] = useState("100");
@@ -111,6 +114,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     if (!isLoaded || !isSignedIn) return;
+    setProfileError(null);
     try {
       const token = await getToken().catch(() => null);
       const res = await fetch("/api/profile", {
@@ -119,13 +123,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         const json = await res.json();
         setProfile(json.profile || null);
+      } else {
+        const errJson = await res.json().catch(() => ({}));
+        const msg = errJson.error || `Failed to load scholar profile (HTTP ${res.status})`;
+        setProfileError(msg);
+        showToast("error", msg);
       }
-    } catch {
-      // keep existing profile
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Network error loading profile";
+      setProfileError(msg);
+      showToast("error", msg);
     } finally {
       setLoading(false);
     }
-  }, [isLoaded, isSignedIn, getToken]);
+  }, [isLoaded, isSignedIn, getToken, showToast]);
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -238,7 +249,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <ProfileContext.Provider
-      value={{ profile, loading, isAdmin, isSuperuser, canAccessLevel, refreshProfile }}
+      value={{ profile, loading, profileError, isAdmin, isSuperuser, canAccessLevel, refreshProfile }}
     >
       <div className="min-h-screen flex flex-col">
         {/* Top Header */}

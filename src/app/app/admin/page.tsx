@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { Shield, Check, X } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Shield, Check, X, Download } from "lucide-react";
 import { useScholarProfile } from "@/components/AppShell";
 import { useToast } from "@/components/ToastProvider";
 
@@ -38,23 +38,39 @@ interface UserRow {
   role: "user" | "admin" | "superuser";
 }
 
+interface WaitlistRow {
+  id: number;
+  fullName: string;
+  email: string;
+  level: string;
+  department: string;
+  whatsappPhone: string;
+  emailVerified: boolean;
+  welcomeEmailSent: boolean;
+  createdAt: string;
+}
+
 export default function AdminPage() {
   const { profile, isAdmin, isSuperuser } = useScholarProfile();
   const { showToast } = useToast();
 
-  const [tab, setTab] = useState<"moderation" | "users">("moderation");
+  const [tab, setTab] = useState<"moderation" | "users" | "waitlist">("moderation");
   const [pQuestions, setPQuestions] = useState<PendingQuestion[]>([]);
   const [pMaterials, setPMaterials] = useState<PendingMaterial[]>([]);
   const [pLevelReqs, setPLevelReqs] = useState<PendingLevelReq[]>([]);
   const [users, setUsers] = useState<UserRow[]>([]);
+  const [waitlist, setWaitlist] = useState<WaitlistRow[]>([]);
+  const [waitlistQuery, setWaitlistQuery] = useState("");
+  const [waitlistLevel, setWaitlistLevel] = useState("all");
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [modRes, usrRes] = await Promise.all([
+      const [modRes, usrRes, waitRes] = await Promise.all([
         fetch("/api/admin/moderation"),
         fetch("/api/admin/users"),
+        fetch("/api/waitlist"),
       ]);
       if (modRes.ok) {
         const m = await modRes.json();
@@ -65,6 +81,10 @@ export default function AdminPage() {
       if (usrRes.ok) {
         const u = await usrRes.json();
         setUsers(u.data || []);
+      }
+      if (waitRes.ok) {
+        const w = await waitRes.json();
+        setWaitlist(w.data || []);
       }
     } finally {
       setLoading(false);
@@ -108,6 +128,45 @@ export default function AdminPage() {
     }
   };
 
+  const filteredWaitlist = useMemo(() => {
+    const q = waitlistQuery.trim().toLowerCase();
+    return waitlist.filter((w) => {
+      if (waitlistLevel !== "all" && w.level !== waitlistLevel) return false;
+      if (!q) return true;
+      return (
+        w.fullName.toLowerCase().includes(q) ||
+        w.email.toLowerCase().includes(q) ||
+        w.department.toLowerCase().includes(q)
+      );
+    });
+  }, [waitlist, waitlistQuery, waitlistLevel]);
+
+  const handleExportWaitlistCsv = () => {
+    const headers = ["Full Name", "Email", "Level", "Department", "WhatsApp", "Verified", "Registered At"];
+    const escapeCell = (val: string) => `"${val.replaceAll('"', '""')}"`;
+    const rows = filteredWaitlist.map((w) =>
+      [
+        w.fullName,
+        w.email,
+        `${w.level}L`,
+        w.department,
+        w.whatsappPhone || "",
+        w.emailVerified ? "Verified" : "Pending",
+        new Date(w.createdAt).toISOString(),
+      ]
+        .map((c) => escapeCell(String(c)))
+        .join(",")
+    );
+    const csv = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "nifes-studyhub-preregistrations.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (!isAdmin) {
     return (
       <div className="surface-card p-10 text-center max-w-md mx-auto mt-10">
@@ -129,12 +188,15 @@ export default function AdminPage() {
         </p>
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button type="button" onClick={() => setTab("moderation")} className={tab === "moderation" ? "btn-ink" : "btn-outline"}>
           Pending Review ({pQuestions.length + pMaterials.length + pLevelReqs.length})
         </button>
         <button type="button" onClick={() => setTab("users")} className={tab === "users" ? "btn-ink" : "btn-outline"}>
           Users ({users.length})
+        </button>
+        <button type="button" onClick={() => setTab("waitlist")} className={tab === "waitlist" ? "btn-ink" : "btn-outline"}>
+          Pre-Registrations ({waitlist.length})
         </button>
       </div>
 
@@ -228,7 +290,7 @@ export default function AdminPage() {
             )}
           </section>
         </div>
-      ) : (
+      ) : tab === "users" ? (
         <div className="surface-card p-5 overflow-x-auto">
           <table className="w-full text-sm text-left">
             <thead>
@@ -264,6 +326,85 @@ export default function AdminPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      ) : (
+        <div className="surface-card p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5 flex-1">
+              <input
+                type="text"
+                className="field-input max-w-xs py-1.5 text-sm"
+                placeholder="Search name, email, department…"
+                value={waitlistQuery}
+                onChange={(e) => setWaitlistQuery(e.target.value)}
+              />
+              <select
+                className="field-input w-36 py-1.5 text-sm"
+                value={waitlistLevel}
+                onChange={(e) => setWaitlistLevel(e.target.value)}
+              >
+                <option value="all">All Levels</option>
+                <option value="100">100 Level</option>
+                <option value="200">200 Level</option>
+                <option value="300">300 Level</option>
+                <option value="400">400 Level</option>
+                <option value="500">500 Level</option>
+              </select>
+            </div>
+            <button type="button" onClick={handleExportWaitlistCsv} className="btn-outline text-xs">
+              <Download className="w-3.5 h-3.5" /> Export CSV ({filteredWaitlist.length})
+            </button>
+          </div>
+
+          {filteredWaitlist.length === 0 ? (
+            <p className="text-sm py-4" style={{ color: "var(--ink-muted)" }}>
+              No pre-registrations found yet. Share <code>/register</code> with students to start collecting signups.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead>
+                  <tr
+                    style={{ borderBottom: "1px solid var(--paper-ruled)", color: "var(--ink-muted)" }}
+                    className="font-mono-code text-xs uppercase"
+                  >
+                    <th className="py-2 pr-4">Name</th>
+                    <th className="py-2 pr-4">Email</th>
+                    <th className="py-2 pr-4">Level</th>
+                    <th className="py-2 pr-4">Department</th>
+                    <th className="py-2 pr-4">WhatsApp</th>
+                    <th className="py-2 pr-4">Status</th>
+                    <th className="py-2">Registered</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredWaitlist.map((w) => (
+                    <tr key={w.id} style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
+                      <td className="py-3 pr-4 font-medium">{w.fullName}</td>
+                      <td className="py-3 pr-4 font-mono-code text-xs">{w.email}</td>
+                      <td className="py-3 pr-4 font-mono-code text-xs">{w.level}L</td>
+                      <td className="py-3 pr-4 text-xs">{w.department}</td>
+                      <td className="py-3 pr-4 font-mono-code text-xs">{w.whatsappPhone || "—"}</td>
+                      <td className="py-3 pr-4">
+                        <span
+                          className="font-mono-code text-[11px] px-2 py-0.5 rounded-xs"
+                          style={{
+                            backgroundColor: w.emailVerified ? "var(--sage-light)" : "var(--amber-light)",
+                            color: w.emailVerified ? "var(--sage)" : "var(--amber)",
+                          }}
+                        >
+                          {w.emailVerified ? "Verified" : "Pending Email"}
+                        </span>
+                      </td>
+                      <td className="py-3 font-mono-code text-xs" style={{ color: "var(--ink-muted)" }}>
+                        {new Date(w.createdAt).toLocaleDateString()}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

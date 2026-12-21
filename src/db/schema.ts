@@ -27,6 +27,7 @@ export const profiles = pgTable("profiles", {
   levelLocked: boolean("level_locked").notNull().default(false),
   role: text("role").notNull().default("user"), // 'user' | 'admin' | 'superuser'
   allowedLevels: jsonb("allowed_levels").$type<string[]>().default([]),
+  welcomeEmailSent: boolean("welcome_email_sent").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
@@ -130,8 +131,30 @@ export const levelRequests = pgTable(
   (table) => [index("idx_level_requests_status").on(table.status)]
 );
 
+export const waitlistRegistrations = pgTable(
+  "waitlist_registrations",
+  {
+    id: serial("id").primaryKey(),
+    fullName: text("full_name").notNull(),
+    email: text("email").notNull().unique(),
+    level: text("level").notNull().default("100"),
+    department: text("department").notNull(),
+    whatsappPhone: text("whatsapp_phone").default(""),
+    emailVerified: boolean("email_verified").notNull().default(false),
+    confirmToken: text("confirm_token").notNull(),
+    welcomeEmailSent: boolean("welcome_email_sent").notNull().default(false),
+    verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_waitlist_email").on(table.email),
+    index("idx_waitlist_token").on(table.confirmToken),
+  ]
+);
+
 export type Profile = typeof profiles.$inferSelect;
 export type Question = typeof questions.$inferSelect;
 export type Material = typeof materials.$inferSelect;
 export type QuizSession = typeof quizSessions.$inferSelect;
 export type LevelRequest = typeof levelRequests.$inferSelect;
+export type WaitlistRegistration = typeof waitlistRegistrations.$inferSelect;

@@ -26,7 +26,7 @@ interface LevelReqItem {
 export default function ProfilePage() {
   const { user } = useUser();
   const { openUserProfile } = useClerk();
-  const { profile, isAdmin, refreshProfile } = useScholarProfile();
+  const { profile, loading, profileError, isAdmin, refreshProfile } = useScholarProfile();
   const { showToast } = useToast();
 
   const [fullName, setFullName] = useState("");
@@ -192,7 +192,26 @@ export default function ProfilePage() {
 
             <div>
               <label className="field-label" htmlFor="pEmail">University / Fellowship Email</label>
-              <input id="pEmail" className="field-input" value={profile?.email || ""} disabled />
+              <input id="pEmail" className="field-input" value={profile?.email || user?.primaryEmailAddress?.emailAddress || ""} disabled />
+              {profileError && (
+                <div
+                  className="mt-2 p-2.5 rounded-xs text-xs flex items-center justify-between gap-2"
+                  style={{
+                    backgroundColor: "var(--red-light)",
+                    color: "var(--red)",
+                    border: "1px solid var(--red)",
+                  }}
+                >
+                  <span>Profile sync issue: {profileError}</span>
+                  <button
+                    type="button"
+                    onClick={() => refreshProfile()}
+                    className="underline font-semibold shrink-0"
+                  >
+                    Retry Sync
+                  </button>
+                </div>
+              )}
             </div>
 
             <div className="grid sm:grid-cols-2 gap-4">
@@ -224,13 +243,27 @@ export default function ProfilePage() {
               <span
                 className="font-mono-code text-xs font-semibold px-2.5 py-1 rounded-xs inline-block"
                 style={{
-                  backgroundColor: isAdmin ? "var(--amber-light)" : "var(--sage-light)",
-                  color: isAdmin ? "var(--amber)" : "var(--sage)",
+                  backgroundColor: profileError
+                    ? "var(--red-light)"
+                    : isAdmin
+                    ? "var(--amber-light)"
+                    : "var(--sage-light)",
+                  color: profileError
+                    ? "var(--red)"
+                    : isAdmin
+                    ? "var(--amber)"
+                    : "var(--sage)",
                 }}
               >
-                {profile?.role === "superuser"
+                {loading && !profile
+                  ? "Syncing role…"
+                  : profileError
+                  ? "Profile Sync Error"
+                  : !profile
+                  ? "Role Unavailable"
+                  : profile.role === "superuser"
                   ? "Executive Superuser"
-                  : profile?.role === "admin"
+                  : profile.role === "admin"
                   ? "Academic Admin"
                   : "Student Scholar"}
               </span>

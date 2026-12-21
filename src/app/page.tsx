@@ -4,6 +4,9 @@ import { ThemePickerDropdown } from "@/components/ThemeProvider";
 import { DevFooter } from "@/components/DevFooter";
 
 export default function HomePage() {
+  const isPrelaunch =
+    (process.env.NEXT_PUBLIC_PRELAUNCH_MODE ?? "true").toLowerCase() !== "false";
+
   return (
     <div className="min-h-screen flex flex-col">
       {/* Header */}
@@ -36,12 +39,25 @@ export default function HomePage() {
 
           <div className="flex items-center gap-3">
             <ThemePickerDropdown />
-            <Link href="/sign-in" className="btn-outline">
-              Sign In
-            </Link>
-            <Link href="/sign-up" className="btn-ink">
-              Get Started
-            </Link>
+            {isPrelaunch ? (
+              <>
+                <Link href="/sign-in" className="btn-outline text-xs">
+                  Admin Sign In
+                </Link>
+                <Link href="/register" className="btn-ink">
+                  Pre-Register
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link href="/sign-in" className="btn-outline">
+                  Sign In
+                </Link>
+                <Link href="/sign-up" className="btn-ink">
+                  Get Started
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -58,7 +74,9 @@ export default function HomePage() {
                 border: "1px solid var(--paper-ruled)",
               }}
             >
-              FUT Minna · Academic Excellence Fellowship
+              {isPrelaunch
+                ? "Pre-Launch · FUT Minna Academic Excellence Fellowship"
+                : "FUT Minna · Academic Excellence Fellowship"}
             </span>
             <h1 className="font-serif-editorial text-4xl md:text-6xl font-semibold leading-tight tracking-tight mb-5">
               Master Every Semester with Verified Past Questions &amp; Timed CBT Practice.
@@ -68,12 +86,25 @@ export default function HomePage() {
               e-exam conditions, download curated lecture notes, and forecast your 5.0 CGPA in one focused workspace.
             </p>
             <div className="flex flex-wrap gap-3">
-              <Link href="/app" className="btn-ink px-6 py-3 text-base">
-                Open Study Hub <ArrowRight className="w-4 h-4" />
-              </Link>
-              <Link href="/sign-up" className="btn-outline px-6 py-3 text-base">
-                Create Free Account
-              </Link>
+              {isPrelaunch ? (
+                <>
+                  <Link href="/register" className="btn-ink px-6 py-3 text-base">
+                    Pre-Register for Launch <ArrowRight className="w-4 h-4" />
+                  </Link>
+                  <Link href="/sign-in" className="btn-outline px-6 py-3 text-base">
+                    Admin Sign In
+                  </Link>
+                </>
+              ) : (
+                <>
+                  <Link href="/app" className="btn-ink px-6 py-3 text-base">
+                    Open Study Hub <ArrowRight className="w-4 h-4" />
+                  </Link>
+                  <Link href="/sign-up" className="btn-outline px-6 py-3 text-base">
+                    Create Free Account
+                  </Link>
+                </>
+              )}
             </div>
           </div>
 
@@ -178,15 +209,27 @@ export default function HomePage() {
             <div className="flex items-start gap-4">
               <ShieldCheck className="w-7 h-7 shrink-0 mt-1" style={{ color: "var(--sage)" }} />
               <div>
-                <h3 className="font-serif-editorial text-2xl font-semibold mb-1">Ready to Begin Your Study Session?</h3>
+                <h3 className="font-serif-editorial text-2xl font-semibold mb-1">
+                  {isPrelaunch
+                    ? "Get Notified the Moment Study Hub Goes Live"
+                    : "Ready to Begin Your Study Session?"}
+                </h3>
                 <p className="text-sm" style={{ color: "var(--ink-soft)" }}>
-                  Sign in with Email or Google to unlock your level-tailored dashboard, CBT tests, and study tools.
+                  {isPrelaunch
+                    ? "Pre-register your academic level and department to confirm your email and join our official WhatsApp community."
+                    : "Sign in with Email or Google to unlock your level-tailored dashboard, CBT tests, and study tools."}
                 </p>
               </div>
             </div>
-            <Link href="/sign-up" className="btn-sage shrink-0">
-              Create Free Account
-            </Link>
+            {isPrelaunch ? (
+              <Link href="/register" className="btn-sage shrink-0">
+                Pre-Register Now
+              </Link>
+            ) : (
+              <Link href="/sign-up" className="btn-sage shrink-0">
+                Create Free Account
+              </Link>
+            )}
           </div>
 
           <DevFooter />

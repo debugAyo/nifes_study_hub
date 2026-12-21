@@ -15,7 +15,7 @@ const patchSchema = z.object({
 });
 
 export async function GET() {
-  const profile = await requireProfile();
+  const profile = await requireProfile({ syncClerk: true });
   if (!profile) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
