@@ -229,7 +229,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {online ? "Online" : "Offline"}
             </span>
             <ThemePickerDropdown />
-            <UserButton afterSignOutUrl="/" />
+            <UserButton />
           </div>
         </header>
 
