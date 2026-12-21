@@ -40,14 +40,9 @@ export default function HomePage() {
           <div className="flex items-center gap-3">
             <ThemePickerDropdown />
             {isPrelaunch ? (
-              <>
-                <Link href="/sign-in" className="btn-outline text-xs">
-                  Admin Sign In
-                </Link>
-                <Link href="/register" className="btn-ink">
-                  Pre-Register
-                </Link>
-              </>
+              <Link href="/register" className="btn-ink">
+                Pre-Register
+              </Link>
             ) : (
               <>
                 <Link href="/sign-in" className="btn-outline">
@@ -87,14 +82,9 @@ export default function HomePage() {
             </p>
             <div className="flex flex-wrap gap-3">
               {isPrelaunch ? (
-                <>
-                  <Link href="/register" className="btn-ink px-6 py-3 text-base">
-                    Pre-Register for Launch <ArrowRight className="w-4 h-4" />
-                  </Link>
-                  <Link href="/sign-in" className="btn-outline px-6 py-3 text-base">
-                    Admin Sign In
-                  </Link>
-                </>
+                <Link href="/register" className="btn-ink px-6 py-3 text-base">
+                  Pre-Register for Launch <ArrowRight className="w-4 h-4" />
+                </Link>
               ) : (
                 <>
                   <Link href="/app" className="btn-ink px-6 py-3 text-base">

@@ -101,9 +101,6 @@ export default function PrelaunchRegisterPage() {
 
           <div className="flex items-center gap-2.5">
             <ThemePickerDropdown />
-            <Link href="/sign-in" className="btn-outline text-xs">
-              Admin Sign In
-            </Link>
           </div>
         </div>
       </header>

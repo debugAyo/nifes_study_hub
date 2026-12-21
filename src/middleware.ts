@@ -10,7 +10,7 @@ const isApiProtected = createRouteMatcher([
   "/api/level-requests(.*)",
   "/api/admin(.*)",
 ]);
-const isAuthRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)"]);
+const isAuthRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)", "/admin-login(.*)"]);
 
 export default clerkMiddleware(async (auth, req) => {
   const host = (req.headers.get("host") || "").split(":")[0].toLowerCase();
