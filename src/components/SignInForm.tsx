@@ -3,12 +3,40 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useAuth, useClerk, useSignIn } from "@clerk/nextjs";
-import { BookCheck, Eye, EyeOff, ArrowRight, LogOut, ShieldCheck } from "lucide-react";
+import { BookCheck, Eye, EyeOff, ArrowRight, LogOut, ShieldCheck, Mail } from "lucide-react";
 import { DevFooter } from "@/components/DevFooter";
 import { ThemePickerDropdown } from "@/components/ThemeProvider";
 
 function isAlreadySignedInMsg(msg?: string) {
   return Boolean(msg && msg.toLowerCase().includes("already signed in"));
+}
+
+function isStrategyMismatchMsg(msg?: string) {
+  if (!msg) return false;
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes("verification strategy") ||
+    lower.includes("strategy is not valid") ||
+    lower.includes("password is not set") ||
+    lower.includes("does not have a password")
+  );
+}
+
+function extractClerkError(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === "object") {
+    const maybe = err as {
+      longMessage?: string;
+      message?: string;
+      errors?: Array<{ longMessage?: string; message?: string }>;
+    };
+    if (maybe.longMessage) return maybe.longMessage;
+    if (maybe.message) return maybe.message;
+    const first = maybe.errors?.[0];
+    if (first?.longMessage) return first.longMessage;
+    if (first?.message) return first.message;
+  }
+  return fallback;
 }
 
 export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "admin" }) {
@@ -19,10 +47,14 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
   const { signOut } = useClerk();
   const { signIn, errors, fetchStatus } = useSignIn();
 
+  const [mode, setMode] = useState<"password" | "code" | "verify">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState("");
+  const [infoNotice, setInfoNotice] = useState("");
+  const [googleRedirecting, setGoogleRedirecting] = useState(false);
 
   useEffect(() => {
     if (isLoaded && isSignedIn) {
@@ -30,18 +62,139 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
     }
   }, [isLoaded, isSignedIn]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const sendOtpToEmail = async (targetEmail: string, autoFallbackNotice?: string) => {
+    if (!signIn) {
+      setLocalError("Authentication service is still loading. Please try again in a second.");
+      return;
+    }
+
+    const createRes = (await signIn.create({ identifier: targetEmail })) as
+      | { error?: unknown }
+      | undefined;
+    if (createRes?.error) {
+      const msg = extractClerkError(createRes.error, "Could not find an account for that email.");
+      if (isAlreadySignedInMsg(msg)) {
+        window.location.assign("/app");
+        return;
+      }
+      setLocalError(msg);
+      return;
+    }
+
+    const sendRes = await signIn.emailCode.sendCode();
+    if (sendRes?.error) {
+      setLocalError(
+        extractClerkError(sendRes.error, "Could not send a sign-in code to this email.")
+      );
+      return;
+    }
+
+    setLocalError("");
+    setInfoNotice(
+      autoFallbackNotice || `We sent a 6-digit verification code to ${targetEmail}.`
+    );
+    setCode("");
+    setMode("verify");
+  };
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLocalError("");
+    setInfoNotice("");
+
+    if (!signIn) {
+      setLocalError("Authentication service is still loading. Please wait a moment.");
+      return;
+    }
+
+    const cleanEmail = email.trim();
 
     try {
       const { error } = await signIn.password({
-        emailAddress: email.trim(),
+        emailAddress: cleanEmail,
         password,
       });
 
       if (error) {
-        const msg = error.longMessage || error.message || "Incorrect email or password.";
+        const msg = extractClerkError(error, "Incorrect email or password.");
+        if (isAlreadySignedInMsg(msg)) {
+          window.location.assign("/app");
+          return;
+        }
+        if (isStrategyMismatchMsg(msg)) {
+          await sendOtpToEmail(
+            cleanEmail,
+            `This account was created with Google (no password set). We sent a 6-digit sign-in code to ${cleanEmail}.`
+          );
+          return;
+        }
+        setLocalError(msg);
+        return;
+      }
+
+      if (signIn.status === "complete") {
+        await signIn.finalize({
+          navigate: async ({ decorateUrl }) => {
+            window.location.assign(decorateUrl("/app"));
+          },
+        });
+        return;
+      }
+
+      // Account requires Client Trust / second-factor email verification
+      const sendRes = await signIn.emailCode.sendCode();
+      if (sendRes?.error) {
+        setLocalError(
+          extractClerkError(sendRes.error, "Additional verification is required.")
+        );
+        return;
+      }
+      setInfoNotice(`Enter the 6-digit verification code sent to ${cleanEmail}.`);
+      setCode("");
+      setMode("verify");
+    } catch (err: unknown) {
+      const msg = extractClerkError(err, "Unable to sign in. Please try again.");
+      if (isAlreadySignedInMsg(msg)) {
+        window.location.assign("/app");
+        return;
+      }
+      if (isStrategyMismatchMsg(msg)) {
+        await sendOtpToEmail(
+          cleanEmail,
+          `This account was created with Google (no password set). We sent a 6-digit sign-in code to ${cleanEmail}.`
+        ).catch(() => setLocalError(msg));
+        return;
+      }
+      setLocalError(msg);
+    }
+  };
+
+  const handleRequestEmailCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError("");
+    setInfoNotice("");
+    try {
+      await sendOtpToEmail(email.trim());
+    } catch (err: unknown) {
+      const msg = extractClerkError(err, "Unable to send verification code.");
+      if (isAlreadySignedInMsg(msg)) {
+        window.location.assign("/app");
+        return;
+      }
+      setLocalError(msg);
+    }
+  };
+
+  const handleVerifyCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError("");
+
+    if (!signIn) return;
+
+    try {
+      const { error } = await signIn.emailCode.verifyCode({ code: code.trim() });
+      if (error) {
+        const msg = extractClerkError(error, "Invalid or expired verification code.");
         if (isAlreadySignedInMsg(msg)) {
           window.location.assign("/app");
           return;
@@ -53,15 +206,14 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
       if (signIn.status === "complete") {
         await signIn.finalize({
           navigate: async ({ decorateUrl }) => {
-            const url = decorateUrl("/app");
-            window.location.assign(url);
+            window.location.assign(decorateUrl("/app"));
           },
         });
       } else {
-        setLocalError("Additional verification is required. Please check your email.");
+        setLocalError("Sign-in requires an additional verification step.");
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Unable to sign in. Please try again.";
+      const msg = extractClerkError(err, "Invalid or expired verification code.");
       if (isAlreadySignedInMsg(msg)) {
         window.location.assign("/app");
         return;
@@ -72,18 +224,29 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
 
   const handleGoogleSignIn = async () => {
     setLocalError("");
+    setInfoNotice("");
+
+    if (!signIn) {
+      setLocalError("Authentication service is still loading. Please try again in a second.");
+      return;
+    }
+
+    setGoogleRedirecting(true);
     try {
-      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem("nifes_auth_origin", selfPath);
+      }
       const res = await signIn.sso({
         strategy: "oauth_google",
-        redirectUrl: `${origin}/app`,
-        redirectCallbackUrl: `${origin}/sso-callback`,
+        redirectUrl: "/app",
+        redirectCallbackUrl: "/sso-callback",
       });
       if (res?.error) {
-        const msg =
-          res.error.longMessage ||
-          res.error.message ||
-          "Google sign-in failed. Make sure you are on studyhub.nifesfutminna.com.ng.";
+        setGoogleRedirecting(false);
+        const msg = extractClerkError(
+          res.error,
+          "Google sign-in failed. You can sign in below using a 6-digit email code."
+        );
         if (isAlreadySignedInMsg(msg)) {
           window.location.assign("/app");
           return;
@@ -91,7 +254,11 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
         setLocalError(msg);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Google sign-in failed.";
+      setGoogleRedirecting(false);
+      const msg = extractClerkError(
+        err,
+        "Google sign-in failed. You can sign in below using a 6-digit email code."
+      );
       if (isAlreadySignedInMsg(msg)) {
         window.location.assign("/app");
         return;
@@ -100,8 +267,21 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
     }
   };
 
-  const busy = fetchStatus === "fetching";
-  const displayError = localError || errors?.global?.[0]?.message || "";
+  const busy = fetchStatus === "fetching" || googleRedirecting;
+  const clerkReady = Boolean(isLoaded && signIn);
+
+  const fieldErrorMsg =
+    errors?.fields &&
+    Object.values(errors.fields as Record<string, { longMessage?: string; message?: string } | undefined>)
+      .map((f) => f?.longMessage || f?.message)
+      .find(Boolean);
+
+  const rawGlobalMsg =
+    errors?.global?.[0]?.longMessage || errors?.global?.[0]?.message || fieldErrorMsg || "";
+
+  // Suppress raw strategy mismatch message if we already transitioned to OTP verify mode
+  const displayError =
+    localError || (mode === "verify" && isStrategyMismatchMsg(rawGlobalMsg) ? "" : rawGlobalMsg);
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-6">
@@ -153,6 +333,88 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                 </button>
               </div>
             </div>
+          ) : mode === "verify" ? (
+            <>
+              <div>
+                <h1 className="font-serif-editorial text-2xl font-semibold">Enter Verification Code</h1>
+                <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
+                  Check your inbox for <strong>{email}</strong> and enter the 6-digit code below.
+                </p>
+              </div>
+
+              {infoNotice && (
+                <div
+                  className="p-3 rounded-xs text-xs font-medium"
+                  style={{
+                    backgroundColor: "var(--sage-light)",
+                    color: "var(--sage)",
+                    border: "1px solid var(--sage)",
+                  }}
+                >
+                  {infoNotice}
+                </div>
+              )}
+
+              {displayError && (
+                <div
+                  className="p-3 rounded-xs text-xs font-medium"
+                  style={{
+                    backgroundColor: "var(--red-light)",
+                    color: "var(--red)",
+                    border: "1px solid var(--red)",
+                  }}
+                >
+                  {displayError}
+                </div>
+              )}
+
+              <form onSubmit={handleVerifyCode} className="space-y-4">
+                <div>
+                  <label className="field-label" htmlFor="signInOtp">
+                    6-Digit Code
+                  </label>
+                  <input
+                    id="signInOtp"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    required
+                    placeholder="123456"
+                    className="field-input font-mono-code tracking-widest text-center text-lg"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                  />
+                </div>
+
+                <button type="submit" disabled={busy || !clerkReady} className="btn-ink w-full py-2.5">
+                  {busy ? "Verifying…" : "Verify & Open Study Hub"}
+                </button>
+              </form>
+
+              <div className="flex items-center justify-between text-xs pt-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => sendOtpToEmail(email.trim())}
+                  className="underline cursor-pointer"
+                  style={{ color: "var(--sage)" }}
+                >
+                  Resend code
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLocalError("");
+                    setInfoNotice("");
+                    setMode("password");
+                  }}
+                  className="underline cursor-pointer"
+                  style={{ color: "var(--ink-muted)" }}
+                >
+                  Use another sign-in method
+                </button>
+              </div>
+            </>
           ) : (
             <>
               <div>
@@ -192,7 +454,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
 
               <button
                 type="button"
-                disabled={busy}
+                disabled={busy || !clerkReady}
                 onClick={handleGoogleSignIn}
                 className="btn-outline w-full py-2.5"
               >
@@ -202,7 +464,11 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                   <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" />
                   <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" />
                 </svg>
-                Continue with Google
+                {googleRedirecting
+                  ? "Redirecting to Google…"
+                  : !clerkReady
+                  ? "Loading Sign-In…"
+                  : "Continue with Google"}
               </button>
 
               <div className="flex items-center gap-3 text-xs" style={{ color: "var(--ink-muted)" }}>
@@ -211,50 +477,108 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                 <div className="flex-1 h-px" style={{ backgroundColor: "var(--paper-ruled)" }} />
               </div>
 
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className="field-label" htmlFor="signInEmail">Email Address</label>
-                  <input
-                    id="signInEmail"
-                    type="email"
-                    required
-                    autoComplete="email"
-                    placeholder="you@example.com"
-                    className="field-input"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                </div>
-
-                <div>
-                  <label className="field-label" htmlFor="signInPass">Password</label>
-                  <div className="relative">
+              {mode === "code" ? (
+                <form onSubmit={handleRequestEmailCode} className="space-y-4">
+                  <div>
+                    <label className="field-label" htmlFor="signInEmailCode">
+                      Email Address
+                    </label>
                     <input
-                      id="signInPass"
-                      type={showPassword ? "text" : "password"}
+                      id="signInEmailCode"
+                      type="email"
                       required
-                      autoComplete="current-password"
-                      placeholder="••••••••"
-                      className="field-input pr-10"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      className="field-input"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
                     />
+                  </div>
+
+                  <button type="submit" disabled={busy || !clerkReady} className="btn-ink w-full py-2.5">
+                    <Mail className="w-4 h-4" />
+                    {busy ? "Sending code…" : "Email Me a 6-Digit Sign-In Code"}
+                  </button>
+
+                  <div className="text-center">
                     <button
                       type="button"
-                      onClick={() => setShowPassword((s) => !s)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 cursor-pointer"
+                      onClick={() => {
+                        setLocalError("");
+                        setMode("password");
+                      }}
+                      className="text-xs underline cursor-pointer"
                       style={{ color: "var(--ink-muted)" }}
-                      aria-label="Toggle password visibility"
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      Sign in with password instead
                     </button>
                   </div>
-                </div>
+                </form>
+              ) : (
+                <form onSubmit={handlePasswordSubmit} className="space-y-4">
+                  <div>
+                    <label className="field-label" htmlFor="signInEmail">
+                      Email Address
+                    </label>
+                    <input
+                      id="signInEmail"
+                      type="email"
+                      required
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      className="field-input"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
 
-                <button type="submit" disabled={busy} className="btn-ink w-full py-2.5">
-                  {busy ? "Signing in…" : isAdminPortal ? "Sign In to Admin Hub" : "Sign In"}
-                </button>
-              </form>
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label className="field-label" htmlFor="signInPass">
+                        Password
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLocalError("");
+                          setMode("code");
+                        }}
+                        className="text-[11px] underline mb-1 cursor-pointer"
+                        style={{ color: "var(--sage)" }}
+                      >
+                        Use email code (no password)
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <input
+                        id="signInPass"
+                        type={showPassword ? "text" : "password"}
+                        required
+                        autoComplete="current-password"
+                        placeholder="••••••••"
+                        className="field-input pr-10"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((s) => !s)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 cursor-pointer"
+                        style={{ color: "var(--ink-muted)" }}
+                        aria-label="Toggle password visibility"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button type="submit" disabled={busy || !clerkReady} className="btn-ink w-full py-2.5">
+                    {busy ? "Signing in…" : isAdminPortal ? "Sign In to Admin Hub" : "Sign In"}
+                  </button>
+                </form>
+              )}
+
+              <div id="clerk-captcha" />
 
               {!isAdminPortal && (
                 <p className="text-center text-xs pt-2" style={{ color: "var(--ink-muted)" }}>

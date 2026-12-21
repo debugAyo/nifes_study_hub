@@ -113,12 +113,15 @@ export default function SignUpPage() {
 
   const handleGoogleSignUp = async () => {
     setLocalError("");
+    if (!signIn) return;
     try {
-      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      if (typeof window !== "undefined") {
+        window.sessionStorage.setItem("nifes_auth_origin", "/sign-up");
+      }
       const res = await signIn.sso({
         strategy: "oauth_google",
-        redirectUrl: `${origin}/app`,
-        redirectCallbackUrl: `${origin}/sso-callback`,
+        redirectUrl: "/app",
+        redirectCallbackUrl: "/sso-callback",
       });
       if (res?.error) {
         const msg =
