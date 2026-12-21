@@ -1,0 +1,2 @@
+ALTER TABLE "waitlist_registrations" ADD COLUMN "launch_email_sent" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "waitlist_registrations" ADD COLUMN "launch_email_sent_at" timestamp with time zone;

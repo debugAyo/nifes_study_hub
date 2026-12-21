@@ -10,9 +10,9 @@ const newsreader = Newsreader({ subsets: ["latin"], variable: "--font-serif", st
 const jetbrainsMono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
 export const metadata: Metadata = {
-  title: "NIFES Study Hub — FUT Minna Academic Archive & CBT Simulator",
+  title: "NIFES Study Hub — Past Questions & CBT Practice for FUTMinna",
   description:
-    "Past questions, timed CBT practice simulator, 5.0 CGPA planner, and course materials for NIFES FUT Minna scholars.",
+    "Past questions, CBT practice, course notes and study tools for FUTMinna students across all levels — by NIFES FUTMinna.",
   icons: { icon: "/favicon.svg" },
   manifest: "/manifest.json",
 };

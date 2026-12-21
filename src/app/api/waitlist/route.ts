@@ -35,6 +35,8 @@ export async function GET() {
       whatsappPhone: waitlistRegistrations.whatsappPhone,
       emailVerified: waitlistRegistrations.emailVerified,
       welcomeEmailSent: waitlistRegistrations.welcomeEmailSent,
+      launchEmailSent: waitlistRegistrations.launchEmailSent,
+      launchEmailSentAt: waitlistRegistrations.launchEmailSentAt,
       verifiedAt: waitlistRegistrations.verifiedAt,
       createdAt: waitlistRegistrations.createdAt,
     })

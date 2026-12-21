@@ -1,9 +1,25 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Shield, Check, X, Download } from "lucide-react";
+import { Shield, Check, X, Download, Send, Copy } from "lucide-react";
 import { useScholarProfile } from "@/components/AppShell";
 import { useToast } from "@/components/ToastProvider";
+
+const WHATSAPP_LAUNCH_BROADCAST = [
+  "*NIFES STUDY HUB IS NOW OPEN*",
+  "",
+  "Past questions, timed CBT practice and course notes for every level are now available.",
+  "",
+  "Sign up here:",
+  "https://studyhub.nifesfutminna.com.ng/sign-up",
+  "",
+  "- Use the same email you pre-registered with",
+  "- Free for all FUTMinna students",
+  "- Works on your phone",
+  "",
+  "Please share with your coursemates.",
+  "NIFES FUTMinna Academic Team",
+].join("\n");
 
 interface PendingQuestion {
   id: number;
@@ -47,6 +63,7 @@ interface WaitlistRow {
   whatsappPhone: string;
   emailVerified: boolean;
   welcomeEmailSent: boolean;
+  launchEmailSent: boolean;
   createdAt: string;
 }
 
@@ -62,6 +79,9 @@ export default function AdminPage() {
   const [waitlist, setWaitlist] = useState<WaitlistRow[]>([]);
   const [waitlistQuery, setWaitlistQuery] = useState("");
   const [waitlistLevel, setWaitlistLevel] = useState("all");
+  const [confirmingBlast, setConfirmingBlast] = useState(false);
+  const [sendingBlast, setSendingBlast] = useState(false);
+  const [sendingTestBlast, setSendingTestBlast] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
@@ -141,8 +161,82 @@ export default function AdminPage() {
     });
   }, [waitlist, waitlistQuery, waitlistLevel]);
 
+  const pendingLaunchCount = useMemo(
+    () => waitlist.filter((w) => w.emailVerified && !w.launchEmailSent).length,
+    [waitlist]
+  );
+
+  const sentLaunchCount = useMemo(
+    () => waitlist.filter((w) => w.launchEmailSent).length,
+    [waitlist]
+  );
+
+  const handleSendTestLaunch = async () => {
+    setSendingTestBlast(true);
+    try {
+      const res = await fetch("/api/admin/launch-blast", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ testOnly: true }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        showToast("success", `Test launch email sent to ${j.recipient || "your email"}.`);
+      } else {
+        showToast("error", j.error || "Could not send test launch email.");
+      }
+    } finally {
+      setSendingTestBlast(false);
+    }
+  };
+
+  const handleSendLaunchBlast = async () => {
+    setSendingBlast(true);
+    try {
+      const res = await fetch("/api/admin/launch-blast", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ testOnly: false }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const msg =
+          j.sent > 0
+            ? `Sent launch email to ${j.sent} verified registrant(s).${
+                j.remaining > 0 ? ` ${j.remaining} remaining for next batch.` : ""
+              }`
+            : j.message || "No pending verified registrants.";
+        showToast("success", msg);
+        setConfirmingBlast(false);
+        loadData();
+      } else {
+        showToast("error", j.error || "Launch announcement send failed.");
+      }
+    } finally {
+      setSendingBlast(false);
+    }
+  };
+
+  const handleCopyWhatsAppText = async () => {
+    try {
+      await navigator.clipboard.writeText(WHATSAPP_LAUNCH_BROADCAST);
+      showToast("success", "WhatsApp launch message copied to clipboard.");
+    } catch {
+      showToast("error", "Could not access clipboard.");
+    }
+  };
+
   const handleExportWaitlistCsv = () => {
-    const headers = ["Full Name", "Email", "Level", "Department", "WhatsApp", "Verified", "Registered At"];
+    const headers = [
+      "Full Name",
+      "Email",
+      "Level",
+      "Department",
+      "WhatsApp",
+      "Verified",
+      "Launch Email",
+      "Registered At",
+    ];
     const escapeCell = (val: string) => `"${val.replaceAll('"', '""')}"`;
     const rows = filteredWaitlist.map((w) =>
       [
@@ -152,6 +246,7 @@ export default function AdminPage() {
         w.department,
         w.whatsappPhone || "",
         w.emailVerified ? "Verified" : "Pending",
+        w.launchEmailSent ? "Sent" : "Not Sent",
         new Date(w.createdAt).toISOString(),
       ]
         .map((c) => escapeCell(String(c)))
@@ -329,6 +424,83 @@ export default function AdminPage() {
         </div>
       ) : (
         <div className="surface-card p-5 space-y-4">
+          {isSuperuser && (
+            <div className="surface-inset p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div
+                    className="font-mono-code text-[11px] uppercase tracking-wider"
+                    style={{ color: "var(--sage)" }}
+                  >
+                    Official Launch Broadcast
+                  </div>
+                  <p className="text-xs mt-0.5" style={{ color: "var(--ink-soft)" }}>
+                    {pendingLaunchCount} verified registrant(s) queued · {sentLaunchCount} already notified (max 100 per send).
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyWhatsAppText}
+                    className="btn-outline text-xs"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Copy WhatsApp Text
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sendingTestBlast}
+                    onClick={handleSendTestLaunch}
+                    className="btn-outline text-xs"
+                  >
+                    {sendingTestBlast ? "Sending Test…" : "Send Test to Me"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={pendingLaunchCount === 0 || sendingBlast}
+                    onClick={() => setConfirmingBlast(true)}
+                    className="btn-ink text-xs"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Send Launch Announcement
+                  </button>
+                </div>
+              </div>
+
+              {confirmingBlast && (
+                <div
+                  className="p-3.5 rounded-xs flex flex-wrap items-center justify-between gap-3 text-xs"
+                  style={{
+                    backgroundColor: "var(--paper-bright)",
+                    border: "1px solid var(--paper-ruled)",
+                  }}
+                >
+                  <span style={{ color: "var(--ink-soft)" }}>
+                    Send the official launch email to{" "}
+                    <strong>{Math.min(100, pendingLaunchCount)}</strong> verified registrant(s) now? Make sure{" "}
+                    <code>NEXT_PUBLIC_PRELAUNCH_MODE=false</code> is live first.
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={sendingBlast}
+                      onClick={handleSendLaunchBlast}
+                      className="btn-sage text-xs py-1.5"
+                    >
+                      {sendingBlast ? "Sending…" : "Confirm & Send"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={sendingBlast}
+                      onClick={() => setConfirmingBlast(false)}
+                      className="btn-outline text-xs py-1.5"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5 flex-1">
               <input
@@ -374,6 +546,7 @@ export default function AdminPage() {
                     <th className="py-2 pr-4">Department</th>
                     <th className="py-2 pr-4">WhatsApp</th>
                     <th className="py-2 pr-4">Status</th>
+                    <th className="py-2 pr-4">Launch Email</th>
                     <th className="py-2">Registered</th>
                   </tr>
                 </thead>
@@ -394,6 +567,17 @@ export default function AdminPage() {
                           }}
                         >
                           {w.emailVerified ? "Verified" : "Pending Email"}
+                        </span>
+                      </td>
+                      <td className="py-3 pr-4">
+                        <span
+                          className="font-mono-code text-[11px] px-2 py-0.5 rounded-xs"
+                          style={{
+                            backgroundColor: w.launchEmailSent ? "var(--sage-light)" : "var(--paper-darker)",
+                            color: w.launchEmailSent ? "var(--sage)" : "var(--ink-muted)",
+                          }}
+                        >
+                          {w.launchEmailSent ? "Sent" : "Not Sent"}
                         </span>
                       </td>
                       <td className="py-3 font-mono-code text-xs" style={{ color: "var(--ink-muted)" }}>

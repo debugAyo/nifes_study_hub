@@ -15,6 +15,13 @@
       "when": 1797880180927,
       "tag": "0001_slippery_king_bedlam",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797890355686,
+      "tag": "0002_jittery_captain_universe",
+      "breakpoints": true
     }
   ]
 }

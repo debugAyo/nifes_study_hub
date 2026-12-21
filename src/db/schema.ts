@@ -143,6 +143,8 @@ export const waitlistRegistrations = pgTable(
     emailVerified: boolean("email_verified").notNull().default(false),
     confirmToken: text("confirm_token").notNull(),
     welcomeEmailSent: boolean("welcome_email_sent").notNull().default(false),
+    launchEmailSent: boolean("launch_email_sent").notNull().default(false),
+    launchEmailSentAt: timestamp("launch_email_sent_at", { withTimezone: true }),
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
