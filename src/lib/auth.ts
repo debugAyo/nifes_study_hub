@@ -448,7 +448,9 @@ export async function requireProfileWithDiagnostics(options?: {
     const prof = existing[0];
     const hasBrokenEmail =
       !prof.email || prof.email.endsWith("@scholar.local") || !prof.email.includes("@");
-    const needsClerkRepair = Boolean(options?.syncClerk) || hasBrokenEmail;
+    const hasMissingName = !prof.fullName || prof.fullName === "Scholar";
+    const needsClerkRepair =
+      Boolean(options?.syncClerk) || hasBrokenEmail || hasMissingName;
 
     if (prof.role !== "superuser" && isSuperuserEmail(prof.email)) {
       const [promoted] = await db

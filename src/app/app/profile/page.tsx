@@ -205,7 +205,7 @@ export default function ProfilePage() {
                   <span>Profile sync issue: {profileError}</span>
                   <button
                     type="button"
-                    onClick={() => refreshProfile()}
+                    onClick={() => refreshProfile(true)}
                     className="underline font-semibold shrink-0"
                   >
                     Retry Sync

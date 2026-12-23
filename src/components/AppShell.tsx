@@ -1,9 +1,16 @@
 "use client";
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { UserButton, useAuth, useClerk } from "@clerk/nextjs";
+import { useAuth, useClerk, useUser } from "@clerk/nextjs";
 import {
   BookCheck,
   LayoutDashboard,
@@ -18,6 +25,11 @@ import {
   Lock,
   Wifi,
   WifiOff,
+  PanelLeft,
+  ChevronDown,
+  LogOut,
+  Menu,
+  X,
 } from "lucide-react";
 import { ThemePickerDropdown } from "./ThemeProvider";
 import { DevFooter } from "./DevFooter";
@@ -42,7 +54,7 @@ interface ProfileContextValue {
   isAdmin: boolean;
   isSuperuser: boolean;
   canAccessLevel: (level: string) => boolean;
-  refreshProfile: () => Promise<void>;
+  refreshProfile: (forceSync?: boolean) => Promise<void>;
 }
 
 const ProfileContext = createContext<ProfileContextValue>({
@@ -68,11 +80,19 @@ const LEVEL_COLORS: Record<string, string> = {
   "500": "#b93829",
 };
 
-const SESSION_IDLE_MS = 15 * 60 * 1000;
+// 2-hour cross-tab inactivity timeout with a 60-second interactive warning prompt
+const SESSION_IDLE_MS = 2 * 60 * 60 * 1000;
+const SESSION_WARN_MS = 60 * 1000;
+const LAST_ACTIVE_STORAGE_KEY = "nifes_last_active_at";
+
+function getProfileCacheKey(userId: string) {
+  return `nifes_cached_profile_${userId}`;
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const { isLoaded, isSignedIn, userId, getToken } = useAuth();
+  const { user: clerkUser } = useUser();
   const { signOut } = useClerk();
   const { showToast } = useToast();
 
@@ -84,6 +104,55 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [onboardingLevel, setOnboardingLevel] = useState("100");
   const [savingOnboarding, setSavingOnboarding] = useState(false);
 
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [idleWarningSeconds, setIdleWarningSeconds] = useState<number | null>(null);
+
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  // Instant 0ms hydration from sessionStorage cache so roles/Admin Panel never flicker on navigation or refresh
+  useEffect(() => {
+    if (!userId || typeof window === "undefined") return;
+    try {
+      const cached = window.sessionStorage.getItem(getProfileCacheKey(userId));
+      if (cached) {
+        const parsed = JSON.parse(cached) as ScholarProfile;
+        if (parsed && parsed.clerkId === userId) {
+          setProfile(parsed);
+          setLoading(false);
+        }
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+  }, [userId]);
+
+  // Close mobile drawer & profile dropdown on route change
+  useEffect(() => {
+    setMobileDrawerOpen(false);
+    setProfileMenuOpen(false);
+  }, [pathname]);
+
+  // Close top-right profile menu on outside click or Escape
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProfileMenuOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [profileMenuOpen]);
+
   // Ensure every /api/* fetch carries a fresh Clerk Bearer JWT before rendering child pages
   useEffect(() => {
     if (!isLoaded || !isSignedIn) {
@@ -92,14 +161,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
     const origFetch = window.fetch.bind(window);
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
+      const urlStr =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+          ? input.pathname
+          : input.url;
       if (urlStr.startsWith("/api/")) {
         let token = await getToken().catch(() => null);
         if (!token) {
           token = await getToken({ skipCache: true }).catch(() => null);
         }
         if (token) {
-          const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
+          const headers = new Headers(
+            init?.headers || (input instanceof Request ? input.headers : undefined)
+          );
           if (!headers.has("Authorization")) {
             headers.set("Authorization", `Bearer ${token}`);
           }
@@ -115,42 +191,58 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [isLoaded, isSignedIn, getToken]);
 
-  const refreshProfile = useCallback(async () => {
-    if (!isLoaded || !isSignedIn) return;
-    setProfileError(null);
-    try {
-      let token = await getToken().catch(() => null);
-      if (!token) {
-        token = await getToken({ skipCache: true }).catch(() => null);
-      }
-      let res = await fetch("/api/profile", {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      });
-      if (res.status === 401) {
-        const freshToken = await getToken({ skipCache: true }).catch(() => null);
-        if (freshToken) {
-          res = await fetch("/api/profile", {
-            headers: { Authorization: `Bearer ${freshToken}` },
-          });
+  const refreshProfile = useCallback(
+    async (forceSync = false) => {
+      if (!isLoaded || !isSignedIn) return;
+      setProfileError(null);
+      try {
+        let token = await getToken().catch(() => null);
+        if (!token) {
+          token = await getToken({ skipCache: true }).catch(() => null);
         }
-      }
-      if (res.ok) {
-        const json = await res.json();
-        setProfile(json.profile || null);
-      } else {
-        const errJson = await res.json().catch(() => ({}));
-        const msg = errJson.error || `Failed to load scholar profile (HTTP ${res.status})`;
+        const url = forceSync ? "/api/profile?sync=1" : "/api/profile";
+        let res = await fetch(url, {
+          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+        });
+        if (res.status === 401) {
+          const freshToken = await getToken({ skipCache: true }).catch(() => null);
+          if (freshToken) {
+            res = await fetch(url, {
+              headers: { Authorization: `Bearer ${freshToken}` },
+            });
+          }
+        }
+        if (res.ok) {
+          const json = await res.json();
+          const nextProfile = (json.profile as ScholarProfile) || null;
+          setProfile(nextProfile);
+          if (nextProfile && userId && typeof window !== "undefined") {
+            try {
+              window.sessionStorage.setItem(
+                getProfileCacheKey(userId),
+                JSON.stringify(nextProfile)
+              );
+            } catch {
+              // ignore storage quota
+            }
+          }
+        } else {
+          const errJson = await res.json().catch(() => ({}));
+          const msg =
+            errJson.error || `Failed to load scholar profile (HTTP ${res.status})`;
+          setProfileError(msg);
+          showToast("error", msg);
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Network error loading profile";
         setProfileError(msg);
         showToast("error", msg);
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Network error loading profile";
-      setProfileError(msg);
-      showToast("error", msg);
-    } finally {
-      setLoading(false);
-    }
-  }, [isLoaded, isSignedIn, getToken, showToast]);
+    },
+    [isLoaded, isSignedIn, userId, getToken, showToast]
+  );
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -158,7 +250,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.location.replace("/sign-in");
       return;
     }
-    refreshProfile();
+    void refreshProfile(false);
   }, [isLoaded, isSignedIn, refreshProfile]);
 
   // Network indicator
@@ -173,30 +265,82 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // 15-minute idle session timeout
+  const recordActivity = useCallback(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(Date.now()));
+    } catch {
+      // ignore storage errors
+    }
+    setIdleWarningSeconds(null);
+  }, []);
+
+  // 2-hour cross-tab idle session timeout with 60s countdown warning modal
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let lastReset = 0;
+    if (typeof window === "undefined") return;
+    recordActivity();
 
-    const reset = () => {
+    let lastWrite = Date.now();
+    const onUserActivity = () => {
       const now = Date.now();
-      if (now - lastReset < 5000 && timer) return;
-      lastReset = now;
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        showToast("error", "Session expired after 15 minutes of inactivity.");
-        signOut({ redirectUrl: "/sign-in" });
-      }, SESSION_IDLE_MS);
+      if (now - lastWrite < 10_000) return;
+      lastWrite = now;
+      try {
+        window.localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(now));
+      } catch {
+        // ignore
+      }
+      setIdleWarningSeconds((prev) => (prev !== null ? null : prev));
     };
 
-    reset();
     const events = ["mousemove", "keydown", "click", "scroll", "touchstart"];
-    events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
+    events.forEach((e) => window.addEventListener(e, onUserActivity, { passive: true }));
+
+    const interval = setInterval(() => {
+      // Do not expire while actively on CBT or Pomodoro timer pages in a visible tab
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible" &&
+        (pathname === "/app/cbt" || pathname === "/app/tools/pomodoro")
+      ) {
+        try {
+          window.localStorage.setItem(LAST_ACTIVE_STORAGE_KEY, String(Date.now()));
+        } catch {
+          // ignore
+        }
+        return;
+      }
+
+      let lastActive = lastWrite;
+      try {
+        const stored = Number(window.localStorage.getItem(LAST_ACTIVE_STORAGE_KEY));
+        if (Number.isFinite(stored) && stored > 0) {
+          lastActive = stored;
+        }
+      } catch {
+        // ignore
+      }
+
+      const elapsed = Date.now() - lastActive;
+      const remaining = SESSION_IDLE_MS - elapsed;
+
+      if (remaining <= 0) {
+        clearInterval(interval);
+        setIdleWarningSeconds(null);
+        showToast("error", "Session locked after 2 hours of inactivity.");
+        void signOut({ redirectUrl: "/sign-in" });
+      } else if (remaining <= SESSION_WARN_MS) {
+        setIdleWarningSeconds(Math.max(1, Math.ceil(remaining / 1000)));
+      } else {
+        setIdleWarningSeconds((prev) => (prev !== null ? null : prev));
+      }
+    }, 1000);
+
     return () => {
-      if (timer) clearTimeout(timer);
-      events.forEach((e) => window.removeEventListener(e, reset));
+      clearInterval(interval);
+      events.forEach((e) => window.removeEventListener(e, onUserActivity));
     };
-  }, [signOut, showToast]);
+  }, [pathname, recordActivity, signOut, showToast]);
 
   const isAdmin = profile?.role === "admin" || profile?.role === "superuser";
   const isSuperuser = profile?.role === "superuser";
@@ -206,7 +350,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (!profile) return true;
       if (profile.role === "admin" || profile.role === "superuser") return true;
       if (String(profile.level) === String(level)) return true;
-      return Array.isArray(profile.allowedLevels) && profile.allowedLevels.map(String).includes(String(level));
+      return (
+        Array.isArray(profile.allowedLevels) &&
+        profile.allowedLevels.map(String).includes(String(level))
+      );
     },
     [profile]
   );
@@ -223,6 +370,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const json = await res.json();
       if (res.ok && json.profile) {
         setProfile(json.profile);
+        if (userId && typeof window !== "undefined") {
+          window.sessionStorage.setItem(
+            getProfileCacheKey(userId),
+            JSON.stringify(json.profile)
+          );
+        }
         showToast("success", `Workspace tailored for ${onboardingLevel} Level!`);
       } else {
         showToast("error", json.error || "Failed to save level.");
@@ -248,11 +401,160 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const needsLevelOnboarding = Boolean(profile && !profile.levelLocked && !isAdmin);
 
+  const displayFullName =
+    profile?.fullName ||
+    [clerkUser?.firstName, clerkUser?.lastName].filter(Boolean).join(" ") ||
+    "Scholar";
+  const displayFirstName = displayFullName.split(/\s+/)[0] || "Scholar";
+  const displayEmail =
+    profile?.email || clerkUser?.primaryEmailAddress?.emailAddress || "";
+  const avatarUrl = profile?.avatarUrl || clerkUser?.imageUrl || null;
+  const avatarInitial = displayFirstName.charAt(0).toUpperCase();
+  const roleShortLabel = isSuperuser
+    ? "Superuser"
+    : isAdmin
+    ? "Admin"
+    : `${profile?.level || "100"}L`;
+  const roleLongLabel = isSuperuser
+    ? "Executive Superuser"
+    : isAdmin
+    ? "Academic Admin"
+    : `${profile?.level || "100"} Level Scholar`;
+
+  const renderSidebarLinks = () => (
+    <>
+      <div>
+        <div
+          className="font-mono-code text-[11px] uppercase tracking-wider px-3 mb-1.5"
+          style={{ color: "var(--ink-muted)" }}
+        >
+          Overview
+        </div>
+        <Link href="/app" {...navLinkClass("/app")}>
+          <LayoutDashboard className="w-4 h-4" /> Dashboard
+        </Link>
+        <Link href="/app/cbt" {...navLinkClass("/app/cbt")}>
+          <Clock className="w-4 h-4" /> Practice Test (CBT)
+        </Link>
+      </div>
+
+      <div>
+        <div
+          className="font-mono-code text-[11px] uppercase tracking-wider px-3 mb-1.5"
+          style={{ color: "var(--ink-muted)" }}
+        >
+          Library
+        </div>
+        {LEVELS.map((lvl) => {
+          const allowed = canAccessLevel(lvl);
+          const href = `/app/questions/${lvl}`;
+          const active = pathname === href;
+          if (!allowed) {
+            return (
+              <button
+                key={lvl}
+                type="button"
+                onClick={() =>
+                  showToast(
+                    "error",
+                    `${lvl} Level archive requires Admin approval. Submit a Level Upgrade Request in your Profile.`
+                  )
+                }
+                className="w-full flex items-center justify-between px-3 py-2 text-sm rounded-xs opacity-60 cursor-pointer text-left"
+                style={{ color: "var(--ink-muted)" }}
+                title={`${lvl} Level requires Admin approval`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <span
+                    className="w-2 h-2 rounded-full"
+                    style={{ backgroundColor: LEVEL_COLORS[lvl] }}
+                  />
+                  {lvl} Level
+                </span>
+                <Lock className="w-3.5 h-3.5" />
+              </button>
+            );
+          }
+          return (
+            <Link
+              key={lvl}
+              href={href}
+              className="flex items-center justify-between px-3 py-2 text-sm rounded-xs border-l-2 transition-colors"
+              style={{
+                borderLeftColor: active ? "var(--sage)" : "transparent",
+                backgroundColor: active ? "var(--paper-darker)" : "transparent",
+                color: active ? "var(--ink)" : "var(--ink-soft)",
+                fontWeight: active ? 600 : 500,
+              }}
+            >
+              <span className="flex items-center gap-2.5">
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: LEVEL_COLORS[lvl] }}
+                />
+                {lvl} Level
+              </span>
+            </Link>
+          );
+        })}
+        <Link href="/app/materials" {...navLinkClass("/app/materials")}>
+          <FileText className="w-4 h-4" /> Materials
+        </Link>
+      </div>
+
+      <div>
+        <div
+          className="font-mono-code text-[11px] uppercase tracking-wider px-3 mb-1.5"
+          style={{ color: "var(--ink-muted)" }}
+        >
+          Contribute
+        </div>
+        <Link href="/app/contribute" {...navLinkClass("/app/contribute")}>
+          <PlusCircle className="w-4 h-4" /> Add Question / File
+        </Link>
+      </div>
+
+      <div>
+        <div
+          className="font-mono-code text-[11px] uppercase tracking-wider px-3 mb-1.5"
+          style={{ color: "var(--ink-muted)" }}
+        >
+          Tools
+        </div>
+        <Link href="/app/tools/pomodoro" {...navLinkClass("/app/tools/pomodoro")}>
+          <Timer className="w-4 h-4" /> Pomodoro Focus
+        </Link>
+        <Link href="/app/tools/calculator" {...navLinkClass("/app/tools/calculator")}>
+          <Calculator className="w-4 h-4" /> Scientific Calculator
+        </Link>
+        <Link href="/app/tools/cgpa" {...navLinkClass("/app/tools/cgpa")}>
+          <BarChart3 className="w-4 h-4" /> CGPA Calculator
+        </Link>
+      </div>
+
+      {isAdmin && (
+        <div>
+          <div
+            className="font-mono-code text-[11px] uppercase tracking-wider px-3 mb-1.5"
+            style={{ color: "var(--amber)" }}
+          >
+            Administration
+          </div>
+          <Link href="/app/admin" {...navLinkClass("/app/admin")}>
+            <Shield className="w-4 h-4" /> Admin Panel
+          </Link>
+        </div>
+      )}
+    </>
+  );
+
   if (!isLoaded || !isSignedIn || !authReady) {
     return (
       <div className="min-h-screen flex items-center justify-center p-6">
         <div className="surface-card p-6 text-center space-y-2">
-          <div className="font-serif-editorial text-lg font-semibold">Loading NIFES Study Hub…</div>
+          <div className="font-serif-editorial text-lg font-semibold">
+            Loading NIFES Study Hub…
+          </div>
           <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
             Verifying your scholar session…
           </p>
@@ -263,7 +565,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <ProfileContext.Provider
-      value={{ profile, loading, profileError, isAdmin, isSuperuser, canAccessLevel, refreshProfile }}
+      value={{
+        profile,
+        loading,
+        profileError,
+        isAdmin,
+        isSuperuser,
+        canAccessLevel,
+        refreshProfile,
+      }}
     >
       <div className="min-h-screen flex flex-col">
         {/* Top Header */}
@@ -274,42 +584,81 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             borderBottom: "1px solid var(--paper-ruled)",
           }}
         >
-          <Link href="/app" className="flex items-center gap-2.5">
-            <span
-              className="w-8 h-8 rounded-xs inline-flex items-center justify-center"
+          <div className="flex items-center gap-2">
+            {/* Desktop Sidebar Collapse Toggle */}
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="hidden md:inline-flex w-8 h-8 items-center justify-center rounded-xs cursor-pointer transition-colors"
               style={{
-                backgroundColor: "var(--sage-light)",
-                color: "var(--sage)",
                 border: "1px solid var(--paper-ruled)",
+                backgroundColor: "var(--paper)",
+                color: "var(--ink-soft)",
               }}
+              title={sidebarCollapsed ? "Show navigation sidebar" : "Hide navigation sidebar"}
+              aria-label="Toggle navigation sidebar"
             >
-              <BookCheck className="w-4 h-4" />
-            </span>
-            <span className="font-bold text-sm md:text-base tracking-tight">
-              NIFES{" "}
-              <span className="font-serif-editorial italic font-normal" style={{ color: "var(--sage)" }}>
-                Study Hub
-              </span>
-            </span>
-          </Link>
+              <PanelLeft className="w-4 h-4" />
+            </button>
 
+            {/* Mobile Drawer Toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen((o) => !o)}
+              className="md:hidden inline-flex w-8 h-8 items-center justify-center rounded-xs cursor-pointer"
+              style={{
+                border: "1px solid var(--paper-ruled)",
+                backgroundColor: "var(--paper)",
+                color: "var(--ink-soft)",
+              }}
+              aria-label="Open navigation menu"
+            >
+              {mobileDrawerOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+
+            <Link href="/app" className="flex items-center gap-2.5">
+              <span
+                className="w-8 h-8 rounded-xs inline-flex items-center justify-center"
+                style={{
+                  backgroundColor: "var(--sage-light)",
+                  color: "var(--sage)",
+                  border: "1px solid var(--paper-ruled)",
+                }}
+              >
+                <BookCheck className="w-4 h-4" />
+              </span>
+              <span className="font-bold text-sm md:text-base tracking-tight">
+                NIFES{" "}
+                <span
+                  className="font-serif-editorial italic font-normal"
+                  style={{ color: "var(--sage)" }}
+                >
+                  Study Hub
+                </span>
+              </span>
+            </Link>
+          </div>
+
+          {/* Top-Right Controls + Scholar Profile Menu */}
           <div className="flex items-center gap-2.5">
             {isAdmin && (
               <Link
                 href="/app/admin"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs font-mono-code text-xs font-semibold"
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs font-mono-code text-xs font-semibold"
                 style={{
-                  backgroundColor: "var(--amber-light)",
+                  backgroundColor:
+                    pathname === "/app/admin" ? "var(--amber)" : "var(--amber-light)",
                   border: "1px solid var(--paper-ruled)",
-                  color: "var(--amber)",
+                  color: pathname === "/app/admin" ? "var(--paper-bright)" : "var(--amber)",
                 }}
               >
                 <Shield className="w-3.5 h-3.5" />
                 Admin Panel
               </Link>
             )}
+
             <span
-              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs font-mono-code text-xs"
+              className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs font-mono-code text-xs"
               style={{
                 backgroundColor: "var(--paper)",
                 border: "1px solid var(--paper-ruled)",
@@ -319,129 +668,179 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
               {online ? "Online" : "Offline"}
             </span>
+
             <ThemePickerDropdown />
-            <UserButton />
+
+            {/* Right-Hand Scholar Profile Dropdown */}
+            <div className="relative" ref={profileMenuRef}>
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((o) => !o)}
+                className="inline-flex items-center gap-2 pl-1.5 pr-2.5 py-1 rounded-xs cursor-pointer transition-colors"
+                style={{
+                  backgroundColor:
+                    pathname === "/app/profile" ? "var(--paper-darker)" : "var(--paper)",
+                  border: "1px solid var(--paper-ruled)",
+                }}
+                aria-expanded={profileMenuOpen}
+                aria-haspopup="menu"
+              >
+                <span
+                  className="w-7 h-7 rounded-full overflow-hidden inline-flex items-center justify-center font-serif-editorial text-xs font-semibold shrink-0"
+                  style={{
+                    backgroundColor: "var(--sage-light)",
+                    color: "var(--sage)",
+                    border: "1px solid var(--paper-ruled)",
+                  }}
+                >
+                  {avatarUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={avatarUrl}
+                      alt={displayFullName}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    avatarInitial
+                  )}
+                </span>
+                <span className="hidden sm:flex flex-col items-start leading-tight text-left">
+                  <span className="text-xs font-semibold max-w-[110px] truncate">
+                    {displayFirstName}
+                  </span>
+                  <span
+                    className="font-mono-code text-[10px]"
+                    style={{ color: isAdmin ? "var(--amber)" : "var(--sage)" }}
+                  >
+                    {roleShortLabel}
+                  </span>
+                </span>
+                <ChevronDown
+                  className="w-3.5 h-3.5"
+                  style={{ color: "var(--ink-muted)" }}
+                />
+              </button>
+
+              {profileMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 mt-2 w-64 surface-card shadow-xl z-50 py-1.5"
+                >
+                  <div
+                    className="px-3.5 py-2.5 mb-1"
+                    style={{ borderBottom: "1px solid var(--paper-ruled)" }}
+                  >
+                    <div className="font-semibold text-sm truncate">{displayFullName}</div>
+                    {displayEmail && (
+                      <div
+                        className="font-mono-code text-[11px] truncate mt-0.5"
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        {displayEmail}
+                      </div>
+                    )}
+                    <span
+                      className="font-mono-code text-[10px] font-semibold px-2 py-0.5 rounded-xs inline-block mt-1.5"
+                      style={{
+                        backgroundColor: isAdmin ? "var(--amber-light)" : "var(--sage-light)",
+                        color: isAdmin ? "var(--amber)" : "var(--sage)",
+                      }}
+                    >
+                      {roleLongLabel}
+                    </span>
+                  </div>
+
+                  <Link
+                    href="/app/profile"
+                    role="menuitem"
+                    className="flex items-center gap-2.5 px-3.5 py-2 text-sm transition-colors hover:opacity-80"
+                    style={{
+                      backgroundColor:
+                        pathname === "/app/profile" ? "var(--paper-darker)" : "transparent",
+                    }}
+                  >
+                    <User className="w-4 h-4" style={{ color: "var(--sage)" }} />
+                    Scholar Profile
+                  </Link>
+
+                  {isAdmin && (
+                    <Link
+                      href="/app/admin"
+                      role="menuitem"
+                      className="flex items-center gap-2.5 px-3.5 py-2 text-sm transition-colors hover:opacity-80"
+                      style={{
+                        backgroundColor:
+                          pathname === "/app/admin" ? "var(--paper-darker)" : "transparent",
+                      }}
+                    >
+                      <Shield className="w-4 h-4" style={{ color: "var(--amber)" }} />
+                      Admin Panel
+                    </Link>
+                  )}
+
+                  <div
+                    className="my-1"
+                    style={{ borderTop: "1px solid var(--paper-ruled)" }}
+                  />
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      if (userId && typeof window !== "undefined") {
+                        window.sessionStorage.removeItem(getProfileCacheKey(userId));
+                      }
+                      void signOut({ redirectUrl: "/" });
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3.5 py-2 text-sm text-left cursor-pointer hover:opacity-80"
+                    style={{ color: "var(--red)" }}
+                  >
+                    <LogOut className="w-4 h-4" />
+                    Sign Out
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
+        {/* Mobile Slide-Over Navigation Drawer */}
+        {mobileDrawerOpen && (
+          <div className="md:hidden fixed inset-0 top-14 z-40 flex">
+            <div
+              className="fixed inset-0 top-14 bg-black/40"
+              onClick={() => setMobileDrawerOpen(false)}
+            />
+            <aside
+              className="relative z-10 w-64 max-w-[80vw] h-full overflow-y-auto p-4 flex flex-col gap-5 shadow-2xl"
+              style={{
+                backgroundColor: "var(--paper-bright)",
+                borderRight: "1px solid var(--paper-ruled)",
+              }}
+            >
+              {renderSidebarLinks()}
+            </aside>
+          </div>
+        )}
+
         {/* Body */}
         <div className="flex-1 flex">
-          {/* Desktop Sidebar */}
-          <aside
-            className="hidden md:flex flex-col w-60 shrink-0 p-4 gap-5"
-            style={{
-              backgroundColor: "var(--paper-bright)",
-              borderRight: "1px solid var(--paper-ruled)",
-            }}
-          >
-            <div>
-              <div className="font-mono-code text-[11px] uppercase tracking-wider px-3 mb-1.5" style={{ color: "var(--ink-muted)" }}>
-                Overview
-              </div>
-              <Link href="/app" {...navLinkClass("/app")}>
-                <LayoutDashboard className="w-4 h-4" /> Dashboard
-              </Link>
-              <Link href="/app/cbt" {...navLinkClass("/app/cbt")}>
-                <Clock className="w-4 h-4" /> Practice Test (CBT)
-              </Link>
-            </div>
-
-            <div>
-              <div className="font-mono-code text-[11px] uppercase tracking-wider px-3 mb-1.5" style={{ color: "var(--ink-muted)" }}>
-                Library
-              </div>
-              {LEVELS.map((lvl) => {
-                const allowed = canAccessLevel(lvl);
-                const href = `/app/questions/${lvl}`;
-                const active = pathname === href;
-                if (!allowed) {
-                  return (
-                    <button
-                      key={lvl}
-                      type="button"
-                      onClick={() =>
-                        showToast(
-                          "error",
-                          `${lvl} Level archive requires Admin approval. Submit a Level Upgrade Request in My Profile.`
-                        )
-                      }
-                      className="w-full flex items-center justify-between px-3 py-2 text-sm rounded-xs opacity-60 cursor-pointer text-left"
-                      style={{ color: "var(--ink-muted)" }}
-                      title={`${lvl} Level requires Admin approval`}
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: LEVEL_COLORS[lvl] }} />
-                        {lvl} Level
-                      </span>
-                      <Lock className="w-3.5 h-3.5" />
-                    </button>
-                  );
-                }
-                return (
-                  <Link
-                    key={lvl}
-                    href={href}
-                    className="flex items-center justify-between px-3 py-2 text-sm rounded-xs border-l-2 transition-colors"
-                    style={{
-                      borderLeftColor: active ? "var(--sage)" : "transparent",
-                      backgroundColor: active ? "var(--paper-darker)" : "transparent",
-                      color: active ? "var(--ink)" : "var(--ink-soft)",
-                      fontWeight: active ? 600 : 500,
-                    }}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: LEVEL_COLORS[lvl] }} />
-                      {lvl} Level
-                    </span>
-                  </Link>
-                );
-              })}
-              <Link href="/app/materials" {...navLinkClass("/app/materials")}>
-                <FileText className="w-4 h-4" /> Materials
-              </Link>
-            </div>
-
-            <div>
-              <div className="font-mono-code text-[11px] uppercase tracking-wider px-3 mb-1.5" style={{ color: "var(--ink-muted)" }}>
-                Contribute
-              </div>
-              <Link href="/app/contribute" {...navLinkClass("/app/contribute")}>
-                <PlusCircle className="w-4 h-4" /> Add Question / File
-              </Link>
-            </div>
-
-            <div>
-              <div className="font-mono-code text-[11px] uppercase tracking-wider px-3 mb-1.5" style={{ color: "var(--ink-muted)" }}>
-                Tools
-              </div>
-              <Link href="/app/tools/pomodoro" {...navLinkClass("/app/tools/pomodoro")}>
-                <Timer className="w-4 h-4" /> Pomodoro Focus
-              </Link>
-              <Link href="/app/tools/calculator" {...navLinkClass("/app/tools/calculator")}>
-                <Calculator className="w-4 h-4" /> Scientific Calculator
-              </Link>
-              <Link href="/app/tools/cgpa" {...navLinkClass("/app/tools/cgpa")}>
-                <BarChart3 className="w-4 h-4" /> CGPA Calculator
-              </Link>
-            </div>
-
-            <div>
-              <div className="font-mono-code text-[11px] uppercase tracking-wider px-3 mb-1.5" style={{ color: "var(--ink-muted)" }}>
-                Account
-              </div>
-              <Link href="/app/profile" {...navLinkClass("/app/profile")}>
-                <User className="w-4 h-4" /> My Profile
-              </Link>
-              {isAdmin && (
-                <Link href="/app/admin" {...navLinkClass("/app/admin")}>
-                  <Shield className="w-4 h-4" /> Admin Panel
-                </Link>
-              )}
-            </div>
-          </aside>
+          {/* Sticky Desktop Sidebar */}
+          {!sidebarCollapsed && (
+            <aside
+              className="hidden md:flex flex-col w-60 shrink-0 p-4 gap-5 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto"
+              style={{
+                backgroundColor: "var(--paper-bright)",
+                borderRight: "1px solid var(--paper-ruled)",
+              }}
+            >
+              {renderSidebarLinks()}
+            </aside>
+          )}
 
           {/* Main Content */}
-          <main className="flex-1 min-w-0 p-4 md:p-8 max-w-6xl mx-auto w-full flex flex-col">
+          <main className="flex-1 min-w-0 p-4 md:p-8 pb-20 md:pb-8 max-w-6xl mx-auto w-full flex flex-col">
             <div className="flex-1">{children}</div>
             <DevFooter />
           </main>
@@ -455,36 +854,104 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             borderTop: "1px solid var(--paper-ruled)",
           }}
         >
-          <Link href="/app" className="flex flex-col items-center justify-center gap-0.5" style={{ color: pathname === "/app" ? "var(--sage)" : "var(--ink-muted)" }}>
+          <Link
+            href="/app"
+            className="flex flex-col items-center justify-center gap-0.5"
+            style={{ color: pathname === "/app" ? "var(--sage)" : "var(--ink-muted)" }}
+          >
             <LayoutDashboard className="w-4 h-4" /> Home
           </Link>
-          <Link href={`/app/questions/${profile?.level || "100"}`} className="flex flex-col items-center justify-center gap-0.5" style={{ color: pathname.startsWith("/app/questions") ? "var(--sage)" : "var(--ink-muted)" }}>
+          <Link
+            href={`/app/questions/${profile?.level || "100"}`}
+            className="flex flex-col items-center justify-center gap-0.5"
+            style={{
+              color: pathname.startsWith("/app/questions")
+                ? "var(--sage)"
+                : "var(--ink-muted)",
+            }}
+          >
             <BookCheck className="w-4 h-4" /> {profile?.level || "100"}L
           </Link>
-          <Link href="/app/cbt" className="flex flex-col items-center justify-center gap-0.5" style={{ color: pathname === "/app/cbt" ? "var(--sage)" : "var(--ink-muted)" }}>
+          <Link
+            href="/app/cbt"
+            className="flex flex-col items-center justify-center gap-0.5"
+            style={{ color: pathname === "/app/cbt" ? "var(--sage)" : "var(--ink-muted)" }}
+          >
             <Clock className="w-4 h-4" /> CBT
           </Link>
-          <Link href="/app/materials" className="flex flex-col items-center justify-center gap-0.5" style={{ color: pathname === "/app/materials" ? "var(--sage)" : "var(--ink-muted)" }}>
+          <Link
+            href="/app/materials"
+            className="flex flex-col items-center justify-center gap-0.5"
+            style={{
+              color: pathname === "/app/materials" ? "var(--sage)" : "var(--ink-muted)",
+            }}
+          >
             <FileText className="w-4 h-4" /> Files
           </Link>
-          <Link href="/app/profile" className="flex flex-col items-center justify-center gap-0.5" style={{ color: pathname === "/app/profile" ? "var(--sage)" : "var(--ink-muted)" }}>
-            <User className="w-4 h-4" /> Profile
-          </Link>
+          <button
+            type="button"
+            onClick={() => setMobileDrawerOpen((o) => !o)}
+            className="flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+            style={{ color: mobileDrawerOpen ? "var(--sage)" : "var(--ink-muted)" }}
+          >
+            <Menu className="w-4 h-4" /> More
+          </button>
         </nav>
+
+        {/* 60-Second Inactivity Warning Modal */}
+        {idleWarningSeconds !== null && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+            <div className="surface-card max-w-sm w-full p-6 shadow-2xl space-y-4">
+              <div
+                className="font-mono-code text-xs uppercase tracking-wider"
+                style={{ color: "var(--amber)" }}
+              >
+                Inactivity Notice
+              </div>
+              <h2 className="font-serif-editorial text-2xl font-semibold">
+                Still Studying?
+              </h2>
+              <p className="text-sm leading-relaxed" style={{ color: "var(--ink-soft)" }}>
+                For your account security, your session will lock in{" "}
+                <strong className="font-mono-code">{idleWarningSeconds}s</strong> due to
+                inactivity.
+              </p>
+              <div className="flex items-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={recordActivity}
+                  className="btn-ink flex-1 justify-center py-2"
+                >
+                  Stay Signed In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void signOut({ redirectUrl: "/sign-in" })}
+                  className="btn-outline py-2"
+                >
+                  Sign Out
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* First-time Level Selection Onboarding Modal */}
         {needsLevelOnboarding && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
             <div className="surface-card max-w-md w-full p-6 shadow-2xl">
-              <div className="font-mono-code text-xs uppercase tracking-wider mb-1" style={{ color: "var(--sage)" }}>
+              <div
+                className="font-mono-code text-xs uppercase tracking-wider mb-1"
+                style={{ color: "var(--sage)" }}
+              >
                 Welcome to NIFES Study Hub
               </div>
               <h2 className="font-serif-editorial text-2xl font-semibold mb-2">
                 Select Your Academic Level
               </h2>
               <p className="text-sm mb-5" style={{ color: "var(--ink-soft)" }}>
-                Your dashboard, past questions, CBT simulator, and materials will be tailored strictly to your level.
-                Future level upgrades require Admin approval.
+                Your dashboard, past questions, CBT simulator, and materials will be tailored
+                strictly to your level. Future level upgrades require Admin approval.
               </p>
               <form onSubmit={handleCompleteOnboarding} className="space-y-4">
                 <div>

@@ -4,10 +4,11 @@ import { z } from "zod";
 import { getDb } from "@/db";
 import { ensureSchemaColumns } from "@/db/ensure-schema";
 import { VALID_LEVELS, waitlistRegistrations } from "@/db/schema";
-import { isAdminRole, requireProfile } from "@/lib/auth";
+import { isAdminRole, isSuperuserRole, requireProfile } from "@/lib/auth";
 import {
   getWhatsAppGroupUrl,
   sendPrelaunchConfirmationEmail,
+  sendWelcomeEmail,
 } from "@/lib/email";
 import { checkRateLimit } from "@/lib/rate-limit";
 
@@ -19,9 +20,14 @@ const registerSchema = z.object({
   whatsappPhone: z.string().trim().max(30).optional().default(""),
 });
 
+const patchWaitlistSchema = z.object({
+  id: z.number().int().positive(),
+  action: z.enum(["resend_email"]),
+});
+
 export async function GET() {
   await ensureSchemaColumns();
-  const profile = await requireProfile({ syncClerk: true });
+  const profile = await requireProfile();
   if (!profile || !isAdminRole(profile.role)) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   }
@@ -94,7 +100,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const confirmToken = crypto.randomUUID();
+  const confirmToken = existing[0]?.confirmToken || crypto.randomUUID();
 
   let saved = existing[0];
   if (saved) {
@@ -150,4 +156,89 @@ export async function POST(req: NextRequest) {
     },
     { status: existing[0] ? 200 : 201 }
   );
+}
+
+export async function PATCH(req: NextRequest) {
+  await ensureSchemaColumns();
+  const profile = await requireProfile();
+  if (!profile || !isAdminRole(profile.role)) {
+    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+  }
+
+  const body = await req.json().catch(() => null);
+  const parsed = patchWaitlistSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "Invalid waitlist action" }, { status: 400 });
+  }
+
+  const db = getDb();
+  const rows = await db
+    .select()
+    .from(waitlistRegistrations)
+    .where(eq(waitlistRegistrations.id, parsed.data.id))
+    .limit(1);
+
+  const target = rows[0];
+  if (!target) {
+    return NextResponse.json({ error: "Registration entry not found" }, { status: 404 });
+  }
+
+  if (target.emailVerified) {
+    const res = await sendWelcomeEmail({
+      to: target.email,
+      fullName: target.fullName,
+      level: target.level,
+    });
+    if (!res.sent) {
+      return NextResponse.json(
+        { error: res.reason || "Failed to resend welcome email." },
+        { status: 502 }
+      );
+    }
+    if (!target.welcomeEmailSent) {
+      await db
+        .update(waitlistRegistrations)
+        .set({ welcomeEmailSent: true })
+        .where(eq(waitlistRegistrations.id, target.id));
+    }
+    return NextResponse.json({ ok: true, kind: "welcome", email: target.email });
+  }
+
+  const res = await sendPrelaunchConfirmationEmail({
+    to: target.email,
+    fullName: target.fullName,
+    level: target.level,
+    department: target.department,
+    confirmToken: target.confirmToken,
+    origin: req.nextUrl.origin,
+  });
+
+  if (!res.sent) {
+    return NextResponse.json(
+      { error: res.reason || "Failed to resend confirmation email." },
+      { status: 502 }
+    );
+  }
+
+  return NextResponse.json({ ok: true, kind: "confirmation", email: target.email });
+}
+
+export async function DELETE(req: NextRequest) {
+  await ensureSchemaColumns();
+  const profile = await requireProfile();
+  if (!profile || !isSuperuserRole(profile.role)) {
+    return NextResponse.json(
+      { error: "Executive Superuser privileges required to remove registrations." },
+      { status: 403 }
+    );
+  }
+
+  const id = Number(req.nextUrl.searchParams.get("id"));
+  if (!Number.isInteger(id) || id <= 0) {
+    return NextResponse.json({ error: "Valid registration id required" }, { status: 400 });
+  }
+
+  const db = getDb();
+  await db.delete(waitlistRegistrations).where(eq(waitlistRegistrations.id, id));
+  return NextResponse.json({ ok: true });
 }

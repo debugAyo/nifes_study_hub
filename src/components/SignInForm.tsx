@@ -85,9 +85,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
   const errors = signInHook.errors;
   const fetchStatus = signInHook.fetchStatus;
 
-  const [mode, setMode] = useState<"code" | "password" | "verify">(
-    isAdminPortal ? "code" : "password"
-  );
+  const [mode, setMode] = useState<"code" | "password" | "verify">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -487,7 +485,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                 </h1>
                 <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
                   {isAdminPortal
-                    ? "Sign in with Google or receive a 6-digit sign-in code at your authorized admin email."
+                    ? "Sign in with Google or your authorized admin email and password."
                     : "Sign in to access past questions, CBT practice tests, and course materials."}
                 </p>
               </div>

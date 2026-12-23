@@ -3,7 +3,7 @@ import { clerkClient, createClerkClient } from "@clerk/nextjs/server";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { profiles, VALID_ROLES } from "@/db/schema";
+import { profiles, VALID_LEVELS, VALID_ROLES } from "@/db/schema";
 import {
   requireProfile,
   getCleanClerkSecretKey,
@@ -20,13 +20,18 @@ async function getClerkBackendClient() {
   return clerkClient();
 }
 
-const roleSchema = z.object({
-  clerkId: z.string().min(1),
-  role: z.enum(VALID_ROLES),
-});
+const updateUserSchema = z
+  .object({
+    clerkId: z.string().min(1),
+    role: z.enum(VALID_ROLES).optional(),
+    level: z.enum(VALID_LEVELS).optional(),
+  })
+  .refine((data) => Boolean(data.role || data.level), {
+    message: "Provide role or level to update.",
+  });
 
 export async function GET() {
-  const profile = await requireProfile({ syncClerk: true });
+  const profile = await requireProfile();
   if (!profile || !isAdminRole(profile.role)) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   }
@@ -34,7 +39,6 @@ export async function GET() {
   const db = getDb();
   const dbRows = await db.select().from(profiles).orderBy(desc(profiles.createdAt));
 
-  // Merge live Clerk user directory so admins always see every signed-up user + verified email
   try {
     const client = await getClerkBackendClient();
     const clerkList = await client.users.getUserList({ limit: 100 });
@@ -95,42 +99,58 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
-  const profile = await requireProfile({ syncClerk: true });
-  if (!profile || !isSuperuserRole(profile.role)) {
-    return NextResponse.json(
-      { error: "Executive Superuser privileges required" },
-      { status: 403 }
-    );
+  const profile = await requireProfile();
+  if (!profile || !isAdminRole(profile.role)) {
+    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   }
 
   const body = await req.json().catch(() => null);
-  const parsed = roleSchema.safeParse(body);
+  const parsed = updateUserSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid role update" }, { status: 400 });
+    return NextResponse.json({ error: "Invalid user update payload" }, { status: 400 });
   }
 
-  if (parsed.data.clerkId === profile.clerkId) {
-    return NextResponse.json(
-      { error: "You cannot change your own role." },
-      { status: 400 }
-    );
+  const { clerkId, role, level } = parsed.data;
+
+  if (role !== undefined) {
+    if (!isSuperuserRole(profile.role)) {
+      return NextResponse.json(
+        { error: "Executive Superuser privileges required to change roles." },
+        { status: 403 }
+      );
+    }
+    if (clerkId === profile.clerkId) {
+      return NextResponse.json(
+        { error: "You cannot change your own Superuser role." },
+        { status: 400 }
+      );
+    }
+  }
+
+  const updates: Partial<typeof profiles.$inferInsert> = {
+    updatedAt: new Date(),
+  };
+  if (role !== undefined) updates.role = role;
+  if (level !== undefined) {
+    updates.level = level;
+    updates.levelLocked = true;
   }
 
   const db = getDb();
   const [updated] = await db
     .update(profiles)
-    .set({ role: parsed.data.role, updatedAt: new Date() })
-    .where(eq(profiles.clerkId, parsed.data.clerkId))
+    .set(updates)
+    .where(eq(profiles.clerkId, clerkId))
     .returning();
 
   if (updated) {
     return NextResponse.json({ data: updated });
   }
 
-  // If the Clerk user hasn't created a Postgres row yet, hydrate and upsert it now
+  // Hydrate and insert if Clerk user has not created a Postgres profile row yet
   try {
     const client = await getClerkBackendClient();
-    const cu = await client.users.getUser(parsed.data.clerkId);
+    const cu = await client.users.getUser(clerkId);
     const email =
       cu.primaryEmailAddress?.emailAddress ||
       cu.emailAddresses?.[0]?.emailAddress ||
@@ -140,6 +160,9 @@ export async function PATCH(req: NextRequest) {
       cu.username ||
       email.split("@")[0] ||
       "Scholar";
+    const resolvedRole =
+      role || (isSuperuserEmail(email) ? "superuser" : "user");
+    const resolvedLevel = level || "100";
 
     const [inserted] = await db
       .insert(profiles)
@@ -148,9 +171,9 @@ export async function PATCH(req: NextRequest) {
         email,
         fullName,
         avatarUrl: cu.imageUrl || null,
-        level: "100",
-        levelLocked: parsed.data.role !== "user",
-        role: parsed.data.role,
+        level: resolvedLevel,
+        levelLocked: Boolean(level) || resolvedRole !== "user",
+        role: resolvedRole,
       })
       .returning();
 

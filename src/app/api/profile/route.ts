@@ -15,9 +15,12 @@ const patchSchema = z.object({
   avatarUrl: z.string().max(2048).nullable().optional(),
 });
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   await ensureSchemaColumns();
-  const { profile, errorReason } = await requireProfileWithDiagnostics({ syncClerk: true });
+  const forceSync = req.nextUrl.searchParams.get("sync") === "1";
+  const { profile, errorReason } = await requireProfileWithDiagnostics({
+    syncClerk: forceSync,
+  });
   if (!profile) {
     return NextResponse.json({ error: errorReason || "Unauthorized" }, { status: 401 });
   }
