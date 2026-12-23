@@ -1,10 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
+import { createClerkClient } from "@clerk/nextjs/server";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { ensureSchemaColumns } from "@/db/ensure-schema";
-import { profiles, questions, levelRequests, VALID_LEVELS } from "@/db/schema";
-import { requireProfile, requireProfileWithDiagnostics, isAdminRole } from "@/lib/auth";
+import {
+  profiles,
+  questions,
+  levelRequests,
+  bookmarks,
+  quizSessions,
+  VALID_LEVELS,
+} from "@/db/schema";
+import {
+  requireProfile,
+  requireProfileWithDiagnostics,
+  isAdminRole,
+  getCleanClerkSecretKey,
+} from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { uploadToR2 } from "@/lib/r2";
 
@@ -174,4 +187,36 @@ export async function POST(req: NextRequest) {
     .returning();
 
   return NextResponse.json({ profile: updated, avatarUrl: publicUrl });
+}
+
+export async function DELETE() {
+  const profile = await requireProfile();
+  if (!profile) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (profile.role === "superuser") {
+    return NextResponse.json(
+      { error: "Executive Superuser accounts cannot be deleted from self-service settings." },
+      { status: 403 }
+    );
+  }
+
+  const db = getDb();
+  await Promise.all([
+    db.delete(bookmarks).where(eq(bookmarks.userId, profile.clerkId)).catch(() => null),
+    db.delete(quizSessions).where(eq(quizSessions.userId, profile.clerkId)).catch(() => null),
+    db.delete(levelRequests).where(eq(levelRequests.userId, profile.clerkId)).catch(() => null),
+  ]);
+  await db.delete(profiles).where(eq(profiles.clerkId, profile.clerkId));
+
+  const secretKey = getCleanClerkSecretKey();
+  if (secretKey) {
+    const client = createClerkClient({ secretKey });
+    await client.users.deleteUser(profile.clerkId).catch((err) => {
+      console.error("[api/profile] Auth user delete warning:", err);
+    });
+  }
+
+  return NextResponse.json({ deleted: true });
 }

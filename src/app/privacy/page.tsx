@@ -80,9 +80,9 @@ export default function PrivacyPolicyPage() {
               3. Infrastructure &amp; Security
             </h2>
             <p>
-              Authentication is secured via Clerk, relational academic data is stored in PostgreSQL over encrypted
-              TLS connections, and uploaded study files are hosted in encrypted cloud object storage. Sessions automatically expire after
-              inactivity to protect shared devices.
+              Authentication is protected with encrypted session tokens, academic records are stored over encrypted
+              TLS database connections, and uploaded study files are hosted in encrypted cloud storage. Sessions
+              automatically expire after inactivity to protect shared devices.
             </p>
           </section>
 

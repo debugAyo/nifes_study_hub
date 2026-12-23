@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
 
   if (!sendResult.sent) {
     return NextResponse.json(
-      { error: sendResult.reason || "Failed to deliver launch emails via Resend." },
+      { error: sendResult.reason || "Failed to deliver launch emails." },
       { status: 502 }
     );
   }

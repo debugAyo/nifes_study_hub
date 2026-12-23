@@ -238,7 +238,7 @@ export default function ContributePage() {
           onClick={() => setTab("material")}
           className={tab === "material" ? "btn-ink" : "btn-outline"}
         >
-          <Upload className="w-4 h-4" /> Upload Course Material
+          <Upload className="w-4 h-4" /> Upload Material
         </button>
       </div>
 
@@ -515,7 +515,7 @@ export default function ContributePage() {
                 ? uploadProgress
                   ? `Uploading (${uploadProgress.percentUploaded}%)…`
                   : "Uploading…"
-                : "Upload Material"}
+                : "Upload"}
             </button>
 
             {uploadingM && (

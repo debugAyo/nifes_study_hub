@@ -6,7 +6,7 @@ function getR2Client() {
   const secretAccessKey = process.env.R2_SECRET_ACCESS_KEY;
 
   if (!accountId || !accessKeyId || !secretAccessKey) {
-    throw new Error("Cloudflare R2 credentials are not configured.");
+    throw new Error("File storage credentials are not configured.");
   }
 
   return new S3Client({
@@ -27,7 +27,7 @@ export async function uploadToR2(params: {
   const publicBase = (process.env.R2_PUBLIC_URL || "").replace(/\/+$/, "");
 
   if (!bucket || !publicBase) {
-    throw new Error("R2_BUCKET_NAME and R2_PUBLIC_URL must be configured.");
+    throw new Error("File storage bucket is not configured.");
   }
 
   const safeName = params.fileName.replace(/[^a-zA-Z0-9._-]/g, "_");

@@ -118,7 +118,7 @@ async function sendViaResend(params: {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) {
     console.warn("[email] RESEND_API_KEY not configured; skipping send to", params.to);
-    return { sent: false, reason: "RESEND_API_KEY not configured" };
+    return { sent: false, reason: "Email delivery service is not configured." };
   }
 
   try {
@@ -140,7 +140,7 @@ async function sendViaResend(params: {
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       console.error("[email] Resend error:", res.status, body);
-      return { sent: false, reason: `Resend HTTP ${res.status}` };
+      return { sent: false, reason: `Email delivery error (HTTP ${res.status})` };
     }
 
     return { sent: true };
@@ -379,7 +379,7 @@ export async function sendLaunchAnnouncementBatch(
 ): Promise<{ sent: boolean; count: number; reason?: string }> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   if (!apiKey) {
-    return { sent: false, count: 0, reason: "RESEND_API_KEY is not configured in Vercel." };
+    return { sent: false, count: 0, reason: "Email delivery service is not configured." };
   }
   if (recipients.length === 0) {
     return { sent: true, count: 0 };
@@ -400,7 +400,7 @@ export async function sendLaunchAnnouncementBatch(
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       console.error("[email] Resend batch error:", res.status, body);
-      return { sent: false, count: 0, reason: `Resend HTTP ${res.status}: ${body.slice(0, 160)}` };
+      return { sent: false, count: 0, reason: `Email batch delivery error (HTTP ${res.status})` };
     }
 
     return { sent: true, count: batchPayload.length };

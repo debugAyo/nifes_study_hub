@@ -29,7 +29,7 @@ interface LevelReqItem {
 export default function ProfilePage() {
   const { getToken } = useAuth();
   const { user } = useUser();
-  const { openUserProfile } = useClerk();
+  const { signOut } = useClerk();
   const { profile, loading, profileError, isAdmin, refreshProfile } = useScholarProfile();
   const { showToast } = useToast();
 
@@ -50,6 +50,8 @@ export default function ProfilePage() {
   const [reqLevel, setReqLevel] = useState("");
   const [reqReason, setReqReason] = useState("");
   const [submittingReq, setSubmittingReq] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
 
   const [myQuestions, setMyQuestions] = useState<MyQuestion[]>([]);
   const [myRequests, setMyRequests] = useState<LevelReqItem[]>([]);
@@ -263,9 +265,7 @@ export default function ProfilePage() {
                   ? avatarProgressPct !== null
                     ? `Uploading (${avatarProgressPct}%)…`
                     : "Uploading…"
-                  : avatarUrl
-                  ? "Change Avatar"
-                  : "Upload Avatar"}
+                  : "Upload"}
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
@@ -409,15 +409,76 @@ export default function ProfilePage() {
             </div>
           )}
 
-          {/* Account Security & Delete Account (Clerk) */}
-          <div className="pt-5 flex items-center justify-between gap-3" style={{ borderTop: "1px solid var(--paper-ruled)" }}>
-            <div className="flex items-center gap-2 text-xs" style={{ color: "var(--ink-muted)" }}>
-              <ShieldAlert className="w-4 h-4 shrink-0" style={{ color: "var(--red)" }} />
-              <span>2FA, connected sessions, or permanent Account Deletion</span>
+          {/* Native Account Deletion & Session Control */}
+          <div className="pt-5 space-y-3" style={{ borderTop: "1px solid var(--paper-ruled)" }}>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs" style={{ color: "var(--ink-muted)" }}>
+                <ShieldAlert className="w-4 h-4 shrink-0" style={{ color: "var(--red)" }} />
+                <span>Sign out of this device or permanently delete your account</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm((prev) => !prev)}
+                className="btn-outline text-xs py-1.5 shrink-0"
+              >
+                {showDeleteConfirm ? "Close" : "Manage / Delete Account"}
+              </button>
             </div>
-            <button type="button" onClick={() => openUserProfile()} className="btn-outline text-xs py-1.5 shrink-0">
-              Manage / Delete Account
-            </button>
+
+            {showDeleteConfirm && (
+              <div
+                className="surface-inset p-4 space-y-3"
+                style={{ border: "1px solid var(--paper-ruled)" }}
+              >
+                <p className="text-xs leading-relaxed" style={{ color: "var(--ink-soft)" }}>
+                  Deleting your account permanently removes your profile, saved bookmarks, and practice test history.
+                  This action cannot be undone.
+                </p>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => signOut({ redirectUrl: "/" })}
+                    className="btn-outline text-xs py-1.5"
+                  >
+                    Sign Out
+                  </button>
+                  {profile?.role !== "superuser" && (
+                    <button
+                      type="button"
+                      disabled={deletingAccount}
+                      onClick={async () => {
+                        setDeletingAccount(true);
+                        try {
+                          const res = await fetch("/api/profile", { method: "DELETE" });
+                          const json = await res.json().catch(() => ({}));
+                          if (res.ok) {
+                            showToast("success", "Your account has been deleted.");
+                            await signOut({ redirectUrl: "/" });
+                          } else {
+                            showToast(
+                              "error",
+                              toFriendlyError(json.error, "Could not delete account right now — we are working on it.")
+                            );
+                          }
+                        } catch {
+                          showToast("error", "Something went wrong on our end — we are working on it.");
+                        } finally {
+                          setDeletingAccount(false);
+                        }
+                      }}
+                      className="text-xs font-medium px-3 py-1.5 rounded-xs transition-opacity"
+                      style={{
+                        backgroundColor: "var(--red-light)",
+                        color: "var(--red)",
+                        border: "1px solid var(--red)",
+                      }}
+                    >
+                      {deletingAccount ? "Deleting…" : "Permanently Delete Account"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
