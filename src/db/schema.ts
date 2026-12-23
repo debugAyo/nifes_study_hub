@@ -20,6 +20,7 @@ export type UserRole = (typeof VALID_ROLES)[number];
 export const profiles = pgTable("profiles", {
   clerkId: text("clerk_id").primaryKey(),
   email: text("email").notNull(),
+  username: text("username"),
   fullName: text("full_name").notNull(),
   avatarUrl: text("avatar_url"),
   department: text("department").default(""),
@@ -27,6 +28,8 @@ export const profiles = pgTable("profiles", {
   levelLocked: boolean("level_locked").notNull().default(false),
   role: text("role").notNull().default("user"), // 'user' | 'admin' | 'superuser'
   allowedLevels: jsonb("allowed_levels").$type<string[]>().default([]),
+  hasPassword: boolean("has_password").notNull().default(false),
+  onboarded: boolean("onboarded").notNull().default(false),
   welcomeEmailSent: boolean("welcome_email_sent").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),

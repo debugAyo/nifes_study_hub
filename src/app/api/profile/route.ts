@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { ensureSchemaColumns } from "@/db/ensure-schema";
@@ -8,11 +8,21 @@ import { requireProfile, requireProfileWithDiagnostics, isAdminRole } from "@/li
 import { checkRateLimit } from "@/lib/rate-limit";
 import { uploadToR2 } from "@/lib/r2";
 
+const USERNAME_REGEX = /^[a-zA-Z0-9_.-]{3,24}$/;
+
 const patchSchema = z.object({
   fullName: z.string().min(1).max(120).optional(),
+  username: z
+    .string()
+    .trim()
+    .refine((v) => v === "" || USERNAME_REGEX.test(v), {
+      message: "Username must be 3–24 characters (letters, numbers, _, ., -).",
+    })
+    .optional(),
   department: z.string().max(120).optional(),
   level: z.enum(VALID_LEVELS).optional(),
   avatarUrl: z.string().max(2048).nullable().optional(),
+  onboarded: z.boolean().optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -68,6 +78,32 @@ export async function PATCH(req: NextRequest) {
   if (parsed.data.fullName !== undefined) updates.fullName = parsed.data.fullName.trim();
   if (parsed.data.department !== undefined) updates.department = parsed.data.department.trim();
   if (parsed.data.avatarUrl !== undefined) updates.avatarUrl = parsed.data.avatarUrl;
+  if (parsed.data.onboarded !== undefined) updates.onboarded = parsed.data.onboarded;
+
+  const db = getDb();
+
+  if (parsed.data.username !== undefined) {
+    const cleanUser = parsed.data.username.trim().toLowerCase();
+    if (cleanUser) {
+      const taken = await db
+        .select({ clerkId: profiles.clerkId })
+        .from(profiles)
+        .where(
+          and(
+            sql`lower(${profiles.username}) = ${cleanUser}`,
+            ne(profiles.clerkId, profile.clerkId)
+          )
+        )
+        .limit(1);
+      if (taken[0]) {
+        return NextResponse.json(
+          { error: `Username "${cleanUser}" is already taken. Please choose another.` },
+          { status: 409 }
+        );
+      }
+      updates.username = cleanUser;
+    }
+  }
 
   // Server-enforced level lock:
   // - Admins/Superusers can change level anytime
@@ -86,7 +122,6 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  const db = getDb();
   const [updated] = await db
     .update(profiles)
     .set(updates)

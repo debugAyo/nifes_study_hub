@@ -2,10 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import { useClerk, useUser } from "@clerk/nextjs";
-import { Upload, ShieldAlert } from "lucide-react";
+import { Upload, ShieldAlert, KeyRound, Eye, EyeOff, CheckCircle2 } from "lucide-react";
 import { useScholarProfile } from "@/components/AppShell";
 import { ThemeSwatchGrid } from "@/components/ThemeProvider";
 import { useToast } from "@/components/ToastProvider";
+import { toFriendlyError } from "@/lib/friendly-error";
 
 interface MyQuestion {
   id: number;
@@ -35,6 +36,13 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
+  // Direct Login Credentials (Username + Password synced with Clerk & Neon)
+  const [username, setUsername] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [savingCreds, setSavingCreds] = useState(false);
+
   const [reqLevel, setReqLevel] = useState("");
   const [reqReason, setReqReason] = useState("");
   const [submittingReq, setSubmittingReq] = useState(false);
@@ -47,6 +55,7 @@ export default function ProfilePage() {
       setFullName(profile.fullName || "");
       setDepartment(profile.department || "");
       setLevel(profile.level || "100");
+      setUsername(profile.username || "");
     }
   }, [profile]);
 
@@ -57,7 +66,8 @@ export default function ProfilePage() {
         if (!j) return;
         setMyQuestions(j.myQuestions || []);
         setMyRequests(j.myLevelRequests || []);
-      });
+      })
+      .catch(() => null);
   }, []);
 
   const avatarUrl = profile?.avatarUrl || user?.imageUrl || null;
@@ -74,15 +84,72 @@ export default function ProfilePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
         await refreshProfile();
-        showToast("success", "Profile updated!");
+        showToast("success", "Profile details saved.");
       } else {
-        showToast("error", json.error || "Failed to update profile.");
+        showToast("error", toFriendlyError(json.error, "Could not update profile right now — we are working on it."));
       }
+    } catch {
+      showToast("error", "Something went wrong on our end — we are working on it.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanUser = username.trim().toLowerCase();
+
+    if (!cleanUser && !newPassword) {
+      showToast("error", "Enter a username or a new password to save.");
+      return;
+    }
+
+    if (newPassword && newPassword !== confirmPassword) {
+      showToast("error", "New password and confirmation password do not match.");
+      return;
+    }
+
+    if (newPassword && newPassword.length < 8) {
+      showToast("error", "Password must be at least 8 characters long.");
+      return;
+    }
+
+    setSavingCreds(true);
+    try {
+      const res = await fetch("/api/profile/credentials", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: cleanUser,
+          newPassword: newPassword || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setNewPassword("");
+        setConfirmPassword("");
+        await refreshProfile();
+        showToast(
+          "success",
+          json.passwordUpdated && json.usernameUpdated
+            ? `Username "${cleanUser}" and password synced. You can now sign in directly without email codes.`
+            : json.passwordUpdated
+            ? "Password synced. You can now sign in directly without email codes."
+            : `Username "${cleanUser}" saved and synced.`
+        );
+      } else {
+        showToast(
+          "error",
+          toFriendlyError(json.error, "Could not sync credentials right now — we are working on it.")
+        );
+      }
+    } catch {
+      showToast("error", "Something went wrong on our end — we are working on it.");
+    } finally {
+      setSavingCreds(false);
     }
   };
 
@@ -98,13 +165,15 @@ export default function ProfilePage() {
       const fd = new FormData();
       fd.append("avatar", file);
       const res = await fetch("/api/profile", { method: "POST", body: fd });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
         await refreshProfile();
-        showToast("success", "Profile avatar updated!");
+        showToast("success", "Profile avatar updated.");
       } else {
-        showToast("error", json.error || "Avatar upload failed.");
+        showToast("error", toFriendlyError(json.error, "Avatar upload is temporarily unavailable — we are working on it."));
       }
+    } catch {
+      showToast("error", "Something went wrong on our end — we are working on it.");
     } finally {
       setUploadingAvatar(false);
       e.target.value = "";
@@ -120,15 +189,17 @@ export default function ProfilePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requestedLevel: reqLevel, reason: reqReason }),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
         setMyRequests((prev) => [json.data, ...prev]);
         setReqLevel("");
         setReqReason("");
-        showToast("success", "Level upgrade request submitted for Admin approval!");
+        showToast("success", "Level upgrade request submitted for Admin approval.");
       } else {
-        showToast("error", json.error || "Failed to submit request.");
+        showToast("error", toFriendlyError(json.error, "Could not submit request right now — we are working on it."));
       }
+    } catch {
+      showToast("error", "Something went wrong on our end — we are working on it.");
     } finally {
       setSubmittingReq(false);
     }
@@ -144,12 +215,12 @@ export default function ProfilePage() {
       <div>
         <h1 className="font-serif-editorial text-3xl font-semibold">Scholar Profile</h1>
         <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
-          Academic identity, theme preferences, level upgrades, and moderation ledger.
+          Academic identity, direct username &amp; password sign-in, theme preferences, and moderation ledger.
         </p>
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6 items-start">
-        {/* Left: Identity & Settings */}
+        {/* Left Column: Identity & Theme */}
         <div className="surface-card p-6 space-y-6">
           <div className="flex items-center gap-4 pb-5" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
             <div
@@ -202,7 +273,7 @@ export default function ProfilePage() {
                     border: "1px solid var(--red)",
                   }}
                 >
-                  <span>Profile sync issue: {profileError}</span>
+                  <span>{toFriendlyError(profileError)}</span>
                   <button
                     type="button"
                     onClick={() => refreshProfile(true)}
@@ -258,7 +329,7 @@ export default function ProfilePage() {
                 {loading && !profile
                   ? "Syncing role…"
                   : profileError
-                  ? "Profile Sync Error"
+                  ? "Sync Pending"
                   : !profile
                   ? "Role Unavailable"
                   : profile.role === "superuser"
@@ -317,7 +388,7 @@ export default function ProfilePage() {
           <div className="pt-5 flex items-center justify-between gap-3" style={{ borderTop: "1px solid var(--paper-ruled)" }}>
             <div className="flex items-center gap-2 text-xs" style={{ color: "var(--ink-muted)" }}>
               <ShieldAlert className="w-4 h-4 shrink-0" style={{ color: "var(--red)" }} />
-              <span>Password, 2FA, or permanent Account Deletion</span>
+              <span>2FA, connected sessions, or permanent Account Deletion</span>
             </div>
             <button type="button" onClick={() => openUserProfile()} className="btn-outline text-xs py-1.5 shrink-0">
               Manage / Delete Account
@@ -325,35 +396,143 @@ export default function ProfilePage() {
           </div>
         </div>
 
-        {/* Right: Contributions Ledger */}
-        <div className="surface-card p-6 space-y-5">
-          <div className="pb-3" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
-            <h2 className="font-serif-editorial text-xl font-semibold">Contributions Ledger</h2>
-            <p className="text-xs" style={{ color: "var(--ink-muted)" }}>Real-time moderation audit</p>
+        {/* Right Column: Direct Login Credentials + Contributions Ledger */}
+        <div className="space-y-6">
+          {/* Direct Username & Password Credentials Card */}
+          <div className="surface-card p-6 space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-4" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
+              <div className="flex items-start gap-2.5">
+                <span
+                  className="w-9 h-9 rounded-xs inline-flex items-center justify-center shrink-0 mt-0.5"
+                  style={{ backgroundColor: "var(--sage-light)", color: "var(--sage)" }}
+                >
+                  <KeyRound className="w-4 h-4" />
+                </span>
+                <div>
+                  <h2 className="font-serif-editorial text-xl font-semibold">
+                    Direct Sign-In Credentials
+                  </h2>
+                  <p className="text-xs mt-0.5" style={{ color: "var(--ink-muted)" }}>
+                    Set a username and password so you can log in directly without opening your email for a code.
+                  </p>
+                </div>
+              </div>
+
+              <span
+                className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-xs inline-flex items-center gap-1"
+                style={{
+                  backgroundColor: profile?.hasPassword ? "var(--sage-light)" : "var(--amber-light)",
+                  color: profile?.hasPassword ? "var(--sage)" : "var(--amber)",
+                }}
+              >
+                {profile?.hasPassword ? (
+                  <>
+                    <CheckCircle2 className="w-3 h-3" /> Password Synced
+                  </>
+                ) : (
+                  "No Password Set Yet"
+                )}
+              </span>
+            </div>
+
+            <form onSubmit={handleSaveCredentials} className="space-y-4">
+              <div>
+                <label className="field-label" htmlFor="credUsername">
+                  Username
+                </label>
+                <input
+                  id="credUsername"
+                  type="text"
+                  autoComplete="username"
+                  placeholder="e.g. debugayo"
+                  className="field-input font-mono-code text-sm"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                />
+                <div className="text-[11px] mt-1" style={{ color: "var(--ink-muted)" }}>
+                  3–24 characters (letters, numbers, <code>_</code>, <code>.</code>, or <code>-</code>). Use this instead of typing your full email at sign-in.
+                </div>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="field-label" htmlFor="credNewPass">
+                    {profile?.hasPassword ? "Update Password" : "Create Password"}
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="credNewPass"
+                      type={showNewPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      placeholder="Min. 8 characters"
+                      className="field-input pr-9"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword((s) => !s)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 cursor-pointer"
+                      style={{ color: "var(--ink-muted)" }}
+                      aria-label="Toggle password visibility"
+                    >
+                      {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="field-label" htmlFor="credConfirmPass">
+                    Confirm Password
+                  </label>
+                  <input
+                    id="credConfirmPass"
+                    type={showNewPassword ? "text" : "password"}
+                    autoComplete="new-password"
+                    placeholder="Repeat password"
+                    className="field-input"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <button type="submit" disabled={savingCreds} className="btn-sage w-full justify-center">
+                {savingCreds ? "Syncing Credentials…" : "Sync Username & Password"}
+              </button>
+            </form>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 text-center">
-            <div className="surface-inset p-4">
-              <div className="font-mono-code text-2xl font-bold">{myQuestions.length}</div>
-              <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Total Submitted</div>
+          {/* Contributions Ledger */}
+          <div className="surface-card p-6 space-y-5">
+            <div className="pb-3" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
+              <h2 className="font-serif-editorial text-xl font-semibold">Contributions Ledger</h2>
+              <p className="text-xs" style={{ color: "var(--ink-muted)" }}>Real-time moderation audit</p>
             </div>
-            <div className="surface-inset p-4">
-              <div className="font-mono-code text-2xl font-bold" style={{ color: "var(--sage)" }}>{approvedCount}</div>
-              <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Approved &amp; Live</div>
-            </div>
-            <div className="surface-inset p-4">
-              <div className="font-mono-code text-2xl font-bold" style={{ color: "var(--amber)" }}>{pendingCount}</div>
-              <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Under Review</div>
-            </div>
-            <div className="surface-inset p-4">
-              <div className="font-mono-code text-2xl font-bold" style={{ color: "var(--red)" }}>{rejectedCount}</div>
-              <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Needs Revision</div>
-            </div>
-          </div>
 
-          <div className="surface-inset p-4 text-xs leading-relaxed" style={{ color: "var(--ink-soft)" }}>
-            <strong>Quality Assurance Protocol:</strong> All student-contributed past questions undergo executive peer
-            moderation by fellowship academic leads before publishing across 100L–500L archives.
+            <div className="grid grid-cols-2 gap-3 text-center">
+              <div className="surface-inset p-4">
+                <div className="font-mono-code text-2xl font-bold">{myQuestions.length}</div>
+                <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Total Submitted</div>
+              </div>
+              <div className="surface-inset p-4">
+                <div className="font-mono-code text-2xl font-bold" style={{ color: "var(--sage)" }}>{approvedCount}</div>
+                <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Approved &amp; Live</div>
+              </div>
+              <div className="surface-inset p-4">
+                <div className="font-mono-code text-2xl font-bold" style={{ color: "var(--amber)" }}>{pendingCount}</div>
+                <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Under Review</div>
+              </div>
+              <div className="surface-inset p-4">
+                <div className="font-mono-code text-2xl font-bold" style={{ color: "var(--red)" }}>{rejectedCount}</div>
+                <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Needs Revision</div>
+              </div>
+            </div>
+
+            <div className="surface-inset p-4 text-xs leading-relaxed" style={{ color: "var(--ink-soft)" }}>
+              <strong>Quality Assurance Protocol:</strong> All student-contributed past questions undergo executive peer
+              moderation by fellowship academic leads before publishing across all levels.
+            </div>
           </div>
         </div>
       </div>

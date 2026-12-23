@@ -13,6 +13,9 @@ export async function ensureSchemaColumns(): Promise<void> {
       const sql = neon(url);
       await Promise.all([
         sql`ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "welcome_email_sent" boolean DEFAULT false NOT NULL`,
+        sql`ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "username" text`,
+        sql`ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "has_password" boolean DEFAULT false NOT NULL`,
+        sql`ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "onboarded" boolean DEFAULT false NOT NULL`,
         sql`
           CREATE TABLE IF NOT EXISTS "waitlist_registrations" (
             "id" serial PRIMARY KEY NOT NULL,
@@ -32,6 +35,7 @@ export async function ensureSchemaColumns(): Promise<void> {
         `,
       ]);
       await Promise.all([
+        sql`CREATE UNIQUE INDEX IF NOT EXISTS "idx_profiles_username_lower" ON "profiles" (lower("username")) WHERE "username" IS NOT NULL AND "username" <> ''`,
         sql`ALTER TABLE "waitlist_registrations" ADD COLUMN IF NOT EXISTS "launch_email_sent" boolean DEFAULT false NOT NULL`,
         sql`ALTER TABLE "waitlist_registrations" ADD COLUMN IF NOT EXISTS "launch_email_sent_at" timestamp with time zone`,
       ]);

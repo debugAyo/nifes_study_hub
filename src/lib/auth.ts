@@ -544,6 +544,12 @@ export async function requireProfileWithDiagnostics(options?: {
     ? email.split("@")[0]
     : "Scholar";
   const avatarUrl = clerkUser?.imageUrl || null;
+  const initialUsername = clerkUser?.username
+    ? clerkUser.username.trim().toLowerCase()
+    : null;
+  const hasPassword = Boolean(
+    (clerkUser as unknown as { passwordEnabled?: boolean } | null)?.passwordEnabled
+  );
   const role =
     extracted.allEmails.some(isSuperuserEmail) || isSuperuserEmail(email)
       ? "superuser"
@@ -554,11 +560,14 @@ export async function requireProfileWithDiagnostics(options?: {
     .values({
       clerkId: userId,
       email,
+      username: initialUsername,
       fullName,
       avatarUrl,
       level: "100",
       levelLocked: role === "superuser",
       role,
+      hasPassword,
+      onboarded: false,
     })
     .onConflictDoNothing()
     .returning();

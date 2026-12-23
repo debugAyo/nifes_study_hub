@@ -34,10 +34,12 @@ import {
 import { ThemePickerDropdown } from "./ThemeProvider";
 import { DevFooter } from "./DevFooter";
 import { useToast } from "./ToastProvider";
+import { toFriendlyError } from "@/lib/friendly-error";
 
 export interface ScholarProfile {
   clerkId: string;
   email: string;
+  username?: string | null;
   fullName: string;
   avatarUrl: string | null;
   department: string | null;
@@ -45,6 +47,8 @@ export interface ScholarProfile {
   levelLocked: boolean;
   role: "user" | "admin" | "superuser";
   allowedLevels: string[];
+  hasPassword?: boolean;
+  onboarded?: boolean;
 }
 
 interface ProfileContextValue {
@@ -102,6 +106,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [online, setOnline] = useState(true);
   const [onboardingLevel, setOnboardingLevel] = useState("100");
+  const [onboardingDepartment, setOnboardingDepartment] = useState("");
+  const [onboardingUsername, setOnboardingUsername] = useState("");
   const [savingOnboarding, setSavingOnboarding] = useState(false);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -216,6 +222,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           const json = await res.json();
           const nextProfile = (json.profile as ScholarProfile) || null;
           setProfile(nextProfile);
+          if (nextProfile) {
+            setOnboardingLevel(nextProfile.level || "100");
+            setOnboardingDepartment(nextProfile.department || "");
+            setOnboardingUsername(nextProfile.username || "");
+          }
           if (nextProfile && userId && typeof window !== "undefined") {
             try {
               window.sessionStorage.setItem(
@@ -228,13 +239,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }
         } else {
           const errJson = await res.json().catch(() => ({}));
-          const msg =
-            errJson.error || `Failed to load scholar profile (HTTP ${res.status})`;
+          const msg = toFriendlyError(errJson.error);
           setProfileError(msg);
           showToast("error", msg);
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "Network error loading profile";
+        const msg = toFriendlyError(err instanceof Error ? err.message : null);
         setProfileError(msg);
         showToast("error", msg);
       } finally {
@@ -362,12 +372,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     e.preventDefault();
     setSavingOnboarding(true);
     try {
+      const payload: Record<string, unknown> = {
+        level: onboardingLevel,
+        department: onboardingDepartment.trim(),
+        onboarded: true,
+      };
+      if (onboardingUsername.trim()) {
+        payload.username = onboardingUsername.trim().toLowerCase();
+      }
       const res = await fetch("/api/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ level: onboardingLevel }),
+        body: JSON.stringify(payload),
       });
-      const json = await res.json();
+      const json = await res.json().catch(() => ({}));
       if (res.ok && json.profile) {
         setProfile(json.profile);
         if (userId && typeof window !== "undefined") {
@@ -376,10 +394,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             JSON.stringify(json.profile)
           );
         }
-        showToast("success", `Workspace tailored for ${onboardingLevel} Level!`);
+        showToast("success", `Welcome to NIFES Study Hub, ${displayFirstName}.`);
       } else {
-        showToast("error", json.error || "Failed to save level.");
+        showToast(
+          "error",
+          toFriendlyError(json.error, "Could not complete welcome setup — we are working on it.")
+        );
       }
+    } catch {
+      showToast("error", "Something went wrong on our end — we are working on it.");
     } finally {
       setSavingOnboarding(false);
     }
@@ -399,7 +422,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   };
 
-  const needsLevelOnboarding = Boolean(profile && !profile.levelLocked && !isAdmin);
+  const needsLevelOnboarding = Boolean(
+    profile && (!profile.onboarded || (!profile.levelLocked && !isAdmin))
+  );
 
   const displayFullName =
     profile?.fullName ||
@@ -936,43 +961,112 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {/* First-time Level Selection Onboarding Modal */}
+        {/* First-Time Scholar Welcome Center */}
         {needsLevelOnboarding && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-            <div className="surface-card max-w-md w-full p-6 shadow-2xl">
-              <div
-                className="font-mono-code text-xs uppercase tracking-wider mb-1"
-                style={{ color: "var(--sage)" }}
-              >
-                Welcome to NIFES Study Hub
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
+            <div className="surface-card anim-fade-up max-w-lg w-full p-6 md:p-7 shadow-2xl space-y-5 my-6">
+              <div>
+                <div
+                  className="font-mono-code text-[11px] uppercase tracking-widest mb-1.5 flex items-center gap-2"
+                  style={{ color: "var(--sage)" }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full anim-pulse-dot"
+                    style={{ backgroundColor: "var(--sage)" }}
+                  />
+                  Welcome Center · NIFES Study Hub
+                </div>
+                <h2 className="font-serif-editorial text-2xl md:text-3xl font-semibold">
+                  Welcome, {displayFirstName}.
+                </h2>
+                <p className="text-sm mt-1.5 leading-relaxed" style={{ color: "var(--ink-soft)" }}>
+                  Let&apos;s tailor your study workspace in 15 seconds. Everything — past questions, CBT mocks, and
+                  course files — adapts to your academic level.
+                </p>
               </div>
-              <h2 className="font-serif-editorial text-2xl font-semibold mb-2">
-                Select Your Academic Level
-              </h2>
-              <p className="text-sm mb-5" style={{ color: "var(--ink-soft)" }}>
-                Your dashboard, past questions, CBT simulator, and materials will be tailored
-                strictly to your level. Future level upgrades require Admin approval.
-              </p>
+
+              <div className="grid grid-cols-3 gap-2.5 text-left">
+                <div className="surface-inset p-3">
+                  <div className="font-mono-code text-[10px] font-bold" style={{ color: "var(--sage)" }}>
+                    01 / ARCHIVE
+                  </div>
+                  <div className="text-xs font-semibold mt-0.5">Past Questions</div>
+                </div>
+                <div className="surface-inset p-3">
+                  <div className="font-mono-code text-[10px] font-bold" style={{ color: "var(--amber)" }}>
+                    02 / SIMULATOR
+                  </div>
+                  <div className="text-xs font-semibold mt-0.5">Timed CBT Tests</div>
+                </div>
+                <div className="surface-inset p-3">
+                  <div className="font-mono-code text-[10px] font-bold" style={{ color: "var(--sage)" }}>
+                    03 / TOOLKIT
+                  </div>
+                  <div className="text-xs font-semibold mt-0.5">5.0 CGPA &amp; Focus</div>
+                </div>
+              </div>
+
               <form onSubmit={handleCompleteOnboarding} className="space-y-4">
                 <div>
-                  <label className="field-label" htmlFor="onboardLevel">
-                    Current Level
-                  </label>
-                  <select
-                    id="onboardLevel"
-                    className="field-input"
-                    value={onboardingLevel}
-                    onChange={(e) => setOnboardingLevel(e.target.value)}
-                  >
-                    {LEVELS.map((l) => (
-                      <option key={l} value={l}>
-                        {l} Level
-                      </option>
-                    ))}
-                  </select>
+                  <label className="field-label">Select Your Academic Level</label>
+                  <div className="grid grid-cols-5 gap-2 mt-1">
+                    {LEVELS.map((l) => {
+                      const selected = onboardingLevel === l;
+                      return (
+                        <button
+                          key={l}
+                          type="button"
+                          onClick={() => setOnboardingLevel(l)}
+                          className="py-2 rounded-xs font-mono-code text-xs font-semibold cursor-pointer transition-colors"
+                          style={{
+                            backgroundColor: selected ? "var(--ink)" : "var(--paper)",
+                            color: selected ? "var(--paper-bright)" : "var(--ink-soft)",
+                            border: "1px solid var(--paper-ruled)",
+                          }}
+                        >
+                          {l}L
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {!isAdmin && (
+                    <div className="text-[11px] mt-1" style={{ color: "var(--ink-muted)" }}>
+                      Note: Switching to another level later requires Admin approval.
+                    </div>
+                  )}
                 </div>
-                <button type="submit" disabled={savingOnboarding} className="btn-ink w-full">
-                  {savingOnboarding ? "Saving…" : `Confirm ${onboardingLevel} Level Workspace`}
+
+                <div className="grid sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="field-label" htmlFor="welcomeDept">
+                      Department / Program
+                    </label>
+                    <input
+                      id="welcomeDept"
+                      type="text"
+                      placeholder="e.g. Mechanical Engineering"
+                      className="field-input text-sm"
+                      value={onboardingDepartment}
+                      onChange={(e) => setOnboardingDepartment(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label" htmlFor="welcomeUsername">
+                      Username <span style={{ color: "var(--ink-muted)" }}>(Optional)</span>
+                    </label>
+                    <input
+                      id="welcomeUsername"
+                      type="text"
+                      placeholder="e.g. scholar_ayo"
+                      className="field-input font-mono-code text-sm"
+                      value={onboardingUsername}
+                      onChange={(e) => setOnboardingUsername(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <button type="submit" disabled={savingOnboarding} className="btn-ink w-full justify-center py-2.5">
+                  {savingOnboarding ? "Preparing Workspace…" : `Enter My ${onboardingLevel}L Study Hub`}
                 </button>
               </form>
             </div>

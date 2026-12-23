@@ -74,6 +74,7 @@ export async function GET() {
         merged.push({
           clerkId: cu.id,
           email: primaryEmail || `${cu.id}@scholar.local`,
+          username: cu.username || null,
           fullName: clerkName,
           avatarUrl: cu.imageUrl || null,
           department: "",
@@ -81,6 +82,8 @@ export async function GET() {
           levelLocked: false,
           role: allEmails.some(isSuperuserEmail) ? "superuser" : "user",
           allowedLevels: [],
+          hasPassword: Boolean(cu.passwordEnabled),
+          onboarded: false,
           welcomeEmailSent: false,
           createdAt: new Date(cu.createdAt),
           updatedAt: new Date(cu.updatedAt),
