@@ -1,24 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
-import { materials, VALID_LEVELS } from "@/db/schema";
+import { materials } from "@/db/schema";
 import { requireProfile, isAdminRole, getAccessibleLevels } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { uploadToR2 } from "@/lib/r2";
-
-// Hard 8 GB total-storage cap (2 GB safety buffer under Cloudflare R2's 10 GB free tier)
-const MAX_TOTAL_STORAGE_BYTES = 8 * 1024 * 1024 * 1024;
-
-const ALLOWED_TYPES = new Set([
-  "application/pdf",
-  "image/png",
-  "image/jpeg",
-  "application/msword",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  "application/vnd.ms-powerpoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-  "text/plain",
-]);
+import {
+  MAX_TOTAL_STORAGE_BYTES,
+  validateMaterialInput,
+} from "@/lib/materials-validation";
 
 export async function GET() {
   const profile = await requireProfile();
@@ -64,14 +54,20 @@ export async function POST(req: NextRequest) {
   const title = String(formData.get("title") || "").trim();
   const type = String(formData.get("type") || "Past Question PDF");
 
-  if (!file || !course || !title || !VALID_LEVELS.includes(level as (typeof VALID_LEVELS)[number])) {
-    return NextResponse.json({ error: "Please fill all required fields and attach a file." }, { status: 400 });
+  if (!file) {
+    return NextResponse.json({ error: "Please attach a file to upload." }, { status: 400 });
   }
-  if (file.size > 10 * 1024 * 1024) {
-    return NextResponse.json({ error: "File exceeds 10MB limit." }, { status: 400 });
-  }
-  if (file.type && !ALLOWED_TYPES.has(file.type)) {
-    return NextResponse.json({ error: "Unsupported file format." }, { status: 400 });
+
+  const check = validateMaterialInput({
+    level,
+    course,
+    title,
+    fileName: file.name,
+    fileSize: file.size,
+    contentType: file.type,
+  });
+  if (check.error || !check.resolvedContentType) {
+    return NextResponse.json({ error: check.error || "Invalid file." }, { status: 400 });
   }
 
   const db = getDb();
@@ -81,40 +77,48 @@ export async function POST(req: NextRequest) {
   const currentTotal = Number(usage?.totalBytes || 0);
   if (currentTotal + file.size > MAX_TOTAL_STORAGE_BYTES) {
     return NextResponse.json(
-      { error: "Archive storage quota (8 GB free-tier cap) reached. Contact an Admin." },
+      { error: "Archive storage quota reached. Please contact an Academic Admin." },
       { status: 507 }
     );
   }
 
-  const buffer = Buffer.from(await file.arrayBuffer());
-  const { key, publicUrl } = await uploadToR2({
-    folder: "materials",
-    userId: profile.clerkId,
-    fileName: file.name,
-    contentType: file.type || "application/octet-stream",
-    body: buffer,
-  });
-
-  const status = isAdminRole(profile.role) ? "approved" : "pending";
-  const [created] = await db
-    .insert(materials)
-    .values({
-      level,
-      course,
-      code,
-      title,
-      type,
-      fileUrl: publicUrl,
-      fileKey: key,
-      fileName: file.name,
-      fileSize: file.size,
-      contentType: file.type || "application/octet-stream",
+  try {
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const { key, publicUrl } = await uploadToR2({
+      folder: "materials",
       userId: profile.clerkId,
-      status,
-      reviewedBy: status === "approved" ? profile.clerkId : null,
-      reviewedAt: status === "approved" ? new Date() : null,
-    })
-    .returning();
+      fileName: file.name,
+      contentType: check.resolvedContentType,
+      body: buffer,
+    });
 
-  return NextResponse.json({ data: created }, { status: 201 });
+    const status = isAdminRole(profile.role) ? "approved" : "pending";
+    const [created] = await db
+      .insert(materials)
+      .values({
+        level,
+        course,
+        code,
+        title,
+        type,
+        fileUrl: publicUrl,
+        fileKey: key,
+        fileName: file.name,
+        fileSize: file.size,
+        contentType: check.resolvedContentType,
+        userId: profile.clerkId,
+        status,
+        reviewedBy: status === "approved" ? profile.clerkId : null,
+        reviewedAt: status === "approved" ? new Date() : null,
+      })
+      .returning();
+
+    return NextResponse.json({ data: created }, { status: 201 });
+  } catch (err) {
+    console.error("[api/materials] Upload error:", err);
+    return NextResponse.json(
+      { error: "We could not complete your file upload right now — we are working on it." },
+      { status: 500 }
+    );
+  }
 }

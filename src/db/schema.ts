@@ -157,6 +157,23 @@ export const waitlistRegistrations = pgTable(
   ]
 );
 
+export const materialUploadChunks = pgTable(
+  "material_upload_chunks",
+  {
+    id: serial("id").primaryKey(),
+    uploadId: text("upload_id").notNull(),
+    userId: text("user_id").notNull(),
+    chunkIndex: integer("chunk_index").notNull(),
+    byteLength: integer("byte_length").notNull(),
+    dataBase64: text("data_base64").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("idx_mat_upload_chunks_uid_idx").on(table.uploadId, table.chunkIndex),
+    index("idx_mat_upload_chunks_created").on(table.createdAt),
+  ]
+);
+
 export type Profile = typeof profiles.$inferSelect;
 export type Question = typeof questions.$inferSelect;
 export type Material = typeof materials.$inferSelect;

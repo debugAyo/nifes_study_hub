@@ -33,11 +33,24 @@ export async function ensureSchemaColumns(): Promise<void> {
             "created_at" timestamp with time zone DEFAULT now() NOT NULL
           )
         `,
+        sql`
+          CREATE TABLE IF NOT EXISTS "material_upload_chunks" (
+            "id" serial PRIMARY KEY NOT NULL,
+            "upload_id" text NOT NULL,
+            "user_id" text NOT NULL,
+            "chunk_index" integer NOT NULL,
+            "byte_length" integer NOT NULL,
+            "data_base64" text NOT NULL,
+            "created_at" timestamp with time zone DEFAULT now() NOT NULL
+          )
+        `,
       ]);
       await Promise.all([
         sql`CREATE UNIQUE INDEX IF NOT EXISTS "idx_profiles_username_lower" ON "profiles" (lower("username")) WHERE "username" IS NOT NULL AND "username" <> ''`,
         sql`ALTER TABLE "waitlist_registrations" ADD COLUMN IF NOT EXISTS "launch_email_sent" boolean DEFAULT false NOT NULL`,
         sql`ALTER TABLE "waitlist_registrations" ADD COLUMN IF NOT EXISTS "launch_email_sent_at" timestamp with time zone`,
+        sql`CREATE UNIQUE INDEX IF NOT EXISTS "idx_mat_upload_chunks_uid_idx" ON "material_upload_chunks" ("upload_id", "chunk_index")`,
+        sql`CREATE INDEX IF NOT EXISTS "idx_mat_upload_chunks_created" ON "material_upload_chunks" ("created_at")`,
       ]);
     } catch (err) {
       console.error("[db/ensure-schema] Schema column check warning:", err);

@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useClerk, useUser } from "@clerk/nextjs";
+import { useAuth, useClerk, useUser } from "@clerk/nextjs";
 import { Upload, ShieldAlert, KeyRound, Eye, EyeOff, CheckCircle2 } from "lucide-react";
 import { useScholarProfile } from "@/components/AppShell";
 import { ThemeSwatchGrid } from "@/components/ThemeProvider";
 import { useToast } from "@/components/ToastProvider";
 import { toFriendlyError } from "@/lib/friendly-error";
+import { formatBytes } from "@/lib/materials-validation";
+import { sendWithXhr } from "@/lib/xhr-upload";
 
 interface MyQuestion {
   id: number;
@@ -25,6 +27,7 @@ interface LevelReqItem {
 }
 
 export default function ProfilePage() {
+  const { getToken } = useAuth();
   const { user } = useUser();
   const { openUserProfile } = useClerk();
   const { profile, loading, profileError, isAdmin, refreshProfile } = useScholarProfile();
@@ -35,6 +38,7 @@ export default function ProfilePage() {
   const [level, setLevel] = useState("100");
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [avatarProgressPct, setAvatarProgressPct] = useState<number | null>(null);
 
   // Direct Login Credentials (Username + Password synced with Clerk & Neon)
   const [username, setUsername] = useState("");
@@ -157,25 +161,39 @@ export default function ProfilePage() {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) {
-      showToast("error", "Avatar must be under 2MB.");
+      showToast("error", `Selected image (${formatBytes(file.size)}) exceeds the 2 MB avatar limit.`);
+      e.target.value = "";
       return;
     }
     setUploadingAvatar(true);
+    setAvatarProgressPct(0);
     try {
+      const token = await getToken().catch(() => null);
       const fd = new FormData();
       fd.append("avatar", file);
-      const res = await fetch("/api/profile", { method: "POST", body: fd });
-      const json = await res.json().catch(() => ({}));
+      const res = await sendWithXhr({
+        url: "/api/profile",
+        method: "POST",
+        body: fd,
+        token,
+        onUploadProgress: (loaded, total) => {
+          if (total > 0) {
+            setAvatarProgressPct(Math.min(98, Math.round((loaded / total) * 98)));
+          }
+        },
+      });
       if (res.ok) {
+        setAvatarProgressPct(100);
         await refreshProfile();
         showToast("success", "Profile avatar updated.");
       } else {
-        showToast("error", toFriendlyError(json.error, "Avatar upload is temporarily unavailable — we are working on it."));
+        showToast("error", res.errorMessage || "Avatar upload is temporarily unavailable — we are working on it.");
       }
     } catch {
       showToast("error", "Something went wrong on our end — we are working on it.");
     } finally {
       setUploadingAvatar(false);
+      setAvatarProgressPct(null);
       e.target.value = "";
     }
   };
@@ -241,16 +259,23 @@ export default function ProfilePage() {
             <div>
               <label className="btn-outline text-xs py-1.5 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
-                {uploadingAvatar ? "Uploading…" : avatarUrl ? "Change Avatar" : "Upload Avatar"}
+                {uploadingAvatar
+                  ? avatarProgressPct !== null
+                    ? `Uploading (${avatarProgressPct}%)…`
+                    : "Uploading…"
+                  : avatarUrl
+                  ? "Change Avatar"
+                  : "Upload Avatar"}
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
                   className="hidden"
+                  disabled={uploadingAvatar}
                   onChange={handleAvatarUpload}
                 />
               </label>
               <div className="text-[11px] mt-1.5" style={{ color: "var(--ink-muted)" }}>
-                JPG, PNG, or WebP. Max 2MB (Cloudflare R2).
+                JPG, PNG, or WebP. Max 2 MB.
               </div>
             </div>
           </div>

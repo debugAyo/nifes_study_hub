@@ -80,8 +80,8 @@ export default function PrivacyPolicyPage() {
               3. Infrastructure &amp; Security
             </h2>
             <p>
-              Authentication is secured via Clerk, relational academic data is stored in Neon PostgreSQL over encrypted
-              TLS connections, and uploaded study files are hosted on Cloudflare R2. Sessions automatically expire after
+              Authentication is secured via Clerk, relational academic data is stored in PostgreSQL over encrypted
+              TLS connections, and uploaded study files are hosted in encrypted cloud object storage. Sessions automatically expire after
               inactivity to protect shared devices.
             </p>
           </section>
