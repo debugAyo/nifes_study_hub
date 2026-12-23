@@ -2,7 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { useAuth, useClerk, useUser } from "@clerk/nextjs";
-import { Upload, ShieldAlert, KeyRound, Eye, EyeOff, CheckCircle2 } from "lucide-react";
+import Link from "next/link";
+import { Upload, ShieldAlert, KeyRound, Eye, EyeOff, CheckCircle2, FileText, ArrowRight } from "lucide-react";
 import { useScholarProfile } from "@/components/AppShell";
 import { ThemeSwatchGrid } from "@/components/ThemeProvider";
 import { useToast } from "@/components/ToastProvider";
@@ -16,6 +17,18 @@ interface MyQuestion {
   course: string;
   question: string;
   status: string;
+  createdAt?: string;
+}
+
+interface MyMaterial {
+  id: number;
+  level: string;
+  course: string;
+  title: string;
+  type: string;
+  fileSize?: number;
+  status: string;
+  createdAt?: string;
 }
 
 interface LevelReqItem {
@@ -54,6 +67,7 @@ export default function ProfilePage() {
   const [deletingAccount, setDeletingAccount] = useState(false);
 
   const [myQuestions, setMyQuestions] = useState<MyQuestion[]>([]);
+  const [myMaterials, setMyMaterials] = useState<MyMaterial[]>([]);
   const [myRequests, setMyRequests] = useState<LevelReqItem[]>([]);
 
   useEffect(() => {
@@ -71,6 +85,7 @@ export default function ProfilePage() {
       .then((j) => {
         if (!j) return;
         setMyQuestions(j.myQuestions || []);
+        setMyMaterials(j.myMaterials || []);
         setMyRequests(j.myLevelRequests || []);
       })
       .catch(() => null);
@@ -225,9 +240,16 @@ export default function ProfilePage() {
     }
   };
 
-  const approvedCount = myQuestions.filter((q) => q.status === "approved").length;
-  const pendingCount = myQuestions.filter((q) => q.status === "pending").length;
-  const rejectedCount = myQuestions.filter((q) => q.status === "rejected").length;
+  const totalSentCount = myQuestions.length + myMaterials.length;
+  const approvedCount =
+    myQuestions.filter((q) => q.status === "approved").length +
+    myMaterials.filter((m) => m.status === "approved").length;
+  const pendingCount =
+    myQuestions.filter((q) => q.status === "pending").length +
+    myMaterials.filter((m) => m.status === "pending").length;
+  const rejectedCount =
+    myQuestions.filter((q) => q.status === "rejected").length +
+    myMaterials.filter((m) => m.status === "rejected").length;
   const pendingReq = myRequests.find((r) => r.status === "pending");
 
   return (
@@ -590,16 +612,29 @@ export default function ProfilePage() {
           </div>
 
           {/* Contributions Ledger */}
-          <div className="surface-card p-6 space-y-5">
-            <div className="pb-3" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
-              <h2 className="font-serif-editorial text-xl font-semibold">Contributions Ledger</h2>
-              <p className="text-xs" style={{ color: "var(--ink-muted)" }}>Real-time moderation audit</p>
+          <div id="contributions" className="surface-card p-6 space-y-5 scroll-mt-20">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
+              <div>
+                <h2 className="font-serif-editorial text-xl font-semibold">Contributions Ledger</h2>
+                <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
+                  {myMaterials.length} Uploaded File{myMaterials.length !== 1 ? "s" : ""} · {myQuestions.length} Past Question{myQuestions.length !== 1 ? "s" : ""}
+                </p>
+              </div>
+              {myMaterials.length > 0 && (
+                <Link
+                  href="/app/materials?filter=mine"
+                  className="font-mono-code text-xs inline-flex items-center gap-1"
+                  style={{ color: "var(--sage)" }}
+                >
+                  My Uploads <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-center">
               <div className="surface-inset p-4">
-                <div className="font-mono-code text-2xl font-bold">{myQuestions.length}</div>
-                <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Total Submitted</div>
+                <div className="font-mono-code text-2xl font-bold">{totalSentCount}</div>
+                <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Total Sent</div>
               </div>
               <div className="surface-inset p-4">
                 <div className="font-mono-code text-2xl font-bold" style={{ color: "var(--sage)" }}>{approvedCount}</div>
@@ -615,9 +650,91 @@ export default function ProfilePage() {
               </div>
             </div>
 
+            {totalSentCount > 0 && (
+              <div className="space-y-2">
+                <div className="font-mono-code text-[11px] uppercase tracking-wider" style={{ color: "var(--ink-muted)" }}>
+                  Recent Items Sent by You
+                </div>
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {myMaterials.slice(0, 6).map((m) => (
+                    <a
+                      key={`m-${m.id}`}
+                      href={`/api/materials/${m.id}/file`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="surface-inset p-3 flex items-center justify-between gap-3 hover:opacity-90 transition-opacity"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <FileText className="w-4 h-4 shrink-0" style={{ color: "var(--sage)" }} />
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold truncate">{m.title}</div>
+                          <div className="font-mono-code text-[11px] truncate" style={{ color: "var(--ink-muted)" }}>
+                            {m.level}L · {m.course}
+                            {m.fileSize ? ` · ${formatBytes(m.fileSize)}` : ""}
+                          </div>
+                        </div>
+                      </div>
+                      <span
+                        className="font-mono-code text-[10px] font-semibold px-2 py-0.5 rounded-xs shrink-0"
+                        style={{
+                          backgroundColor:
+                            m.status === "approved"
+                              ? "var(--sage-light)"
+                              : m.status === "rejected"
+                              ? "var(--red-light)"
+                              : "var(--amber-light)",
+                          color:
+                            m.status === "approved"
+                              ? "var(--sage)"
+                              : m.status === "rejected"
+                              ? "var(--red)"
+                              : "var(--amber)",
+                        }}
+                      >
+                        {m.status === "approved" ? "Live" : m.status === "rejected" ? "Revision" : "Pending"}
+                      </span>
+                    </a>
+                  ))}
+                  {myQuestions.slice(0, 6).map((q) => (
+                    <Link
+                      key={`q-${q.id}`}
+                      href={`/app/questions/${q.level}?course=${encodeURIComponent(q.course)}&tab=questions`}
+                      className="surface-inset p-3 flex items-center justify-between gap-3 hover:opacity-90 transition-opacity"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold truncate">{q.question}</div>
+                        <div className="font-mono-code text-[11px] truncate" style={{ color: "var(--ink-muted)" }}>
+                          {q.level}L · {q.course} · Question
+                        </div>
+                      </div>
+                      <span
+                        className="font-mono-code text-[10px] font-semibold px-2 py-0.5 rounded-xs shrink-0"
+                        style={{
+                          backgroundColor:
+                            q.status === "approved"
+                              ? "var(--sage-light)"
+                              : q.status === "rejected"
+                              ? "var(--red-light)"
+                              : "var(--amber-light)",
+                          color:
+                            q.status === "approved"
+                              ? "var(--sage)"
+                              : q.status === "rejected"
+                              ? "var(--red)"
+                              : "var(--amber)",
+                        }}
+                      >
+                        {q.status === "approved" ? "Live" : q.status === "rejected" ? "Revision" : "Pending"}
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="surface-inset p-4 text-xs leading-relaxed" style={{ color: "var(--ink-soft)" }}>
-              <strong>Quality Assurance Protocol:</strong> All student-contributed past questions undergo executive peer
-              moderation by fellowship academic leads before publishing across all levels.
+              <strong>Quality Assurance Protocol:</strong> All student-contributed past questions and uploaded study files
+              undergo peer moderation by fellowship academic leads before publishing across all levels.
             </div>
           </div>
         </div>

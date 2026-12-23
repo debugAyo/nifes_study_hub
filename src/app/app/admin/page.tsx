@@ -1340,12 +1340,12 @@ export default function AdminPage() {
                         <div className="text-xs" style={{ color: "var(--ink-muted)" }}>
                           {m.level}L · {m.course} ·{" "}
                           <a
-                            href={m.fileUrl}
+                            href={`/api/materials/${m.id}/file`}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{ color: "var(--sage)" }}
                           >
-                            Preview File ↗
+                            Preview File
                           </a>
                         </div>
                       </div>

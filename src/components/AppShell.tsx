@@ -110,12 +110,64 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [onboardingUsername, setOnboardingUsername] = useState("");
   const [savingOnboarding, setSavingOnboarding] = useState(false);
 
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarPinned, setSidebarPinned] = useState(false);
+  const [sidebarHovered, setSidebarHovered] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [idleWarningSeconds, setIdleWarningSeconds] = useState<number | null>(null);
 
   const profileMenuRef = useRef<HTMLDivElement>(null);
+  const sidebarHoverCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const openSidebarHover = useCallback(() => {
+    if (sidebarHoverCloseTimerRef.current) {
+      clearTimeout(sidebarHoverCloseTimerRef.current);
+      sidebarHoverCloseTimerRef.current = null;
+    }
+    setSidebarHovered(true);
+  }, []);
+
+  const scheduleCloseSidebarHover = useCallback(() => {
+    if (sidebarHoverCloseTimerRef.current) {
+      clearTimeout(sidebarHoverCloseTimerRef.current);
+    }
+    sidebarHoverCloseTimerRef.current = setTimeout(() => {
+      setSidebarHovered(false);
+      sidebarHoverCloseTimerRef.current = null;
+    }, 180);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      if (window.sessionStorage.getItem("nifes_sidebar_pinned") === "1") {
+        setSidebarPinned(true);
+      }
+    } catch {
+      // ignore storage access issues
+    }
+    return () => {
+      if (sidebarHoverCloseTimerRef.current) {
+        clearTimeout(sidebarHoverCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const toggleSidebarPin = useCallback(() => {
+    setSidebarPinned((prev) => {
+      const next = !prev;
+      if (typeof window !== "undefined") {
+        try {
+          if (next) window.sessionStorage.setItem("nifes_sidebar_pinned", "1");
+          else window.sessionStorage.removeItem("nifes_sidebar_pinned");
+        } catch {
+          // ignore
+        }
+      }
+      if (!next) setSidebarHovered(false);
+      return next;
+    });
+  }, []);
 
   // Instant 0ms hydration from sessionStorage cache so roles/Admin Panel never flicker on navigation or refresh
   useEffect(() => {
@@ -134,10 +186,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [userId]);
 
-  // Close mobile drawer & profile dropdown on route change
+  // Close mobile drawer, unpinned hover sidebar & profile dropdown on route change
   useEffect(() => {
     setMobileDrawerOpen(false);
     setProfileMenuOpen(false);
+    setSidebarHovered(false);
   }, [pathname]);
 
   // Close top-right profile menu on outside click or Escape
@@ -523,7 +576,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           );
         })}
         <Link href="/app/materials" {...navLinkClass("/app/materials")}>
-          <FileText className="w-4 h-4" /> Materials
+          <FileText className="w-4 h-4" /> Files Library
         </Link>
       </div>
 
@@ -610,18 +663,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }}
         >
           <div className="flex items-center gap-2">
-            {/* Desktop Sidebar Collapse Toggle */}
+            {/* Desktop Sidebar Auto-Hide / Pin Toggle */}
             <button
               type="button"
-              onClick={() => setSidebarCollapsed((c) => !c)}
+              onClick={toggleSidebarPin}
+              onMouseEnter={openSidebarHover}
+              onMouseLeave={scheduleCloseSidebarHover}
               className="hidden md:inline-flex w-8 h-8 items-center justify-center rounded-xs cursor-pointer transition-colors"
               style={{
                 border: "1px solid var(--paper-ruled)",
-                backgroundColor: "var(--paper)",
-                color: "var(--ink-soft)",
+                backgroundColor: sidebarPinned ? "var(--sage-light)" : "var(--paper)",
+                color: sidebarPinned ? "var(--sage)" : "var(--ink-soft)",
               }}
-              title={sidebarCollapsed ? "Show navigation sidebar" : "Hide navigation sidebar"}
-              aria-label="Toggle navigation sidebar"
+              title={
+                sidebarPinned
+                  ? "Unpin sidebar (auto-hide unless cursor is near left edge)"
+                  : "Hover left edge to reveal menu, or click to pin open"
+              }
+              aria-label="Toggle navigation sidebar pin"
             >
               <PanelLeft className="w-4 h-4" />
             </button>
@@ -849,21 +908,58 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         )}
 
-        {/* Body */}
-        <div className="flex-1 flex">
-          {/* Sticky Desktop Sidebar */}
-          {!sidebarCollapsed && (
-            <aside
-              className="hidden md:flex flex-col w-60 shrink-0 p-4 gap-5 sticky top-14 h-[calc(100vh-3.5rem)] overflow-y-auto"
-              style={{
-                backgroundColor: "var(--paper-bright)",
-                borderRight: "1px solid var(--paper-ruled)",
-              }}
-            >
-              {renderSidebarLinks()}
-            </aside>
-          )}
+        {/* Desktop Left-Edge Proximity Hover Trigger Strip */}
+        {!sidebarPinned && (
+          <div
+            onMouseEnter={openSidebarHover}
+            aria-hidden="true"
+            className="hidden md:flex fixed left-0 top-14 bottom-0 w-5 z-30 items-center pl-1"
+          >
+            <span
+              className="w-1 h-16 rounded-full transition-opacity opacity-55 hover:opacity-100"
+              style={{ backgroundColor: "var(--paper-ruled)" }}
+            />
+          </div>
+        )}
 
+        {/* Desktop Auto-Reveal / Pinnable Left Sidebar */}
+        <aside
+          onMouseEnter={openSidebarHover}
+          onMouseLeave={scheduleCloseSidebarHover}
+          className={`hidden md:flex flex-col fixed left-0 top-14 w-64 p-4 gap-5 h-[calc(100vh-3.5rem)] overflow-y-auto z-40 transition-transform duration-200 ease-out ${
+            sidebarPinned || sidebarHovered ? "translate-x-0" : "-translate-x-full pointer-events-none"
+          }`}
+          style={{
+            backgroundColor: "var(--paper-bright)",
+            borderRight: "1px solid var(--paper-ruled)",
+            boxShadow:
+              !sidebarPinned && sidebarHovered
+                ? "10px 0 28px rgba(0, 0, 0, 0.12)"
+                : "none",
+          }}
+        >
+          <div
+            className="flex items-center justify-between px-3 pb-2.5 text-[11px] font-mono-code"
+            style={{
+              borderBottom: "1px solid var(--paper-ruled)",
+              color: "var(--ink-muted)",
+            }}
+          >
+            <span>{sidebarPinned ? "Pinned Navigation" : "Quick Navigation"}</span>
+            <button
+              type="button"
+              onClick={toggleSidebarPin}
+              className="underline cursor-pointer"
+              style={{ color: sidebarPinned ? "var(--sage)" : "var(--ink-soft)" }}
+            >
+              {sidebarPinned ? "Auto-Hide" : "Pin Open"}
+            </button>
+          </div>
+          {renderSidebarLinks()}
+        </aside>
+
+        {/* Body */}
+        <div className={`flex-1 flex transition-[padding] duration-200 ${sidebarPinned ? "md:pl-64" : ""}`}>
           {/* Main Content */}
           <main className="flex-1 min-w-0 p-4 md:p-8 pb-20 md:pb-8 max-w-6xl mx-auto w-full flex flex-col">
             <div className="flex-1">{children}</div>

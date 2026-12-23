@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClerkClient } from "@clerk/nextjs/server";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { ensureSchemaColumns } from "@/db/ensure-schema";
 import {
   profiles,
   questions,
+  materials,
   levelRequests,
   bookmarks,
   quizSessions,
@@ -49,14 +50,28 @@ export async function GET(req: NextRequest) {
   }
 
   const db = getDb();
-  const [myQuestions, myLevelReqs] = await Promise.all([
-    db.select().from(questions).where(eq(questions.userId, profile.clerkId)),
-    db.select().from(levelRequests).where(eq(levelRequests.userId, profile.clerkId)),
+  const [myQuestions, myMaterials, myLevelReqs] = await Promise.all([
+    db
+      .select()
+      .from(questions)
+      .where(eq(questions.userId, profile.clerkId))
+      .orderBy(desc(questions.createdAt)),
+    db
+      .select()
+      .from(materials)
+      .where(eq(materials.userId, profile.clerkId))
+      .orderBy(desc(materials.createdAt)),
+    db
+      .select()
+      .from(levelRequests)
+      .where(eq(levelRequests.userId, profile.clerkId))
+      .orderBy(desc(levelRequests.createdAt)),
   ]);
 
   return NextResponse.json({
     profile,
     myQuestions,
+    myMaterials,
     myLevelRequests: myLevelReqs,
   });
 }
