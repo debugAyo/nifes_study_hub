@@ -1,15 +1,6 @@
 import { NextResponse } from "next/server";
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 
-const isApiProtected = createRouteMatcher([
-  "/api/profile(.*)",
-  "/api/questions(.*)",
-  "/api/materials(.*)",
-  "/api/bookmarks(.*)",
-  "/api/quiz-sessions(.*)",
-  "/api/level-requests(.*)",
-  "/api/admin(.*)",
-]);
 const isAuthRoute = createRouteMatcher(["/sign-in(.*)", "/sign-up(.*)", "/admin-login(.*)"]);
 
 export default clerkMiddleware(async (auth, req) => {
@@ -20,14 +11,6 @@ export default clerkMiddleware(async (auth, req) => {
       "https://studyhub.nifesfutminna.com.ng"
     );
     return NextResponse.redirect(target, 307);
-  }
-
-  if (isApiProtected(req)) {
-    const { userId } = await auth();
-    if (!userId) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    return;
   }
 
   if (isAuthRoute(req)) {

@@ -71,7 +71,12 @@ export default function AdminPage() {
   const { profile, isAdmin, isSuperuser } = useScholarProfile();
   const { showToast } = useToast();
 
-  const [tab, setTab] = useState<"moderation" | "users" | "waitlist">("moderation");
+  const isPrelaunch =
+    (process.env.NEXT_PUBLIC_PRELAUNCH_MODE ?? "true").toLowerCase() !== "false";
+
+  const [tab, setTab] = useState<"moderation" | "users" | "waitlist">(
+    isPrelaunch ? "waitlist" : "moderation"
+  );
   const [pQuestions, setPQuestions] = useState<PendingQuestion[]>([]);
   const [pMaterials, setPMaterials] = useState<PendingMaterial[]>([]);
   const [pLevelReqs, setPLevelReqs] = useState<PendingLevelReq[]>([]);

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
+import { ensureSchemaColumns } from "@/db/ensure-schema";
 import { VALID_LEVELS, waitlistRegistrations } from "@/db/schema";
 import { isAdminRole, requireProfile } from "@/lib/auth";
 import {
@@ -19,6 +20,7 @@ const registerSchema = z.object({
 });
 
 export async function GET() {
+  await ensureSchemaColumns();
   const profile = await requireProfile({ syncClerk: true });
   if (!profile || !isAdminRole(profile.role)) {
     return NextResponse.json({ error: "Admin access required" }, { status: 403 });
@@ -67,6 +69,7 @@ export async function POST(req: NextRequest) {
   }
 
   const { fullName, email, level, department, whatsappPhone } = parsed.data;
+  await ensureSchemaColumns();
   const db = getDb();
 
   const existing = await db

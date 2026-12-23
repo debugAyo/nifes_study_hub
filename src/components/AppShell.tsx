@@ -94,7 +94,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const urlStr = typeof input === "string" ? input : input instanceof URL ? input.pathname : input.url;
       if (urlStr.startsWith("/api/")) {
-        const token = await getToken().catch(() => null);
+        let token = await getToken().catch(() => null);
+        if (!token) {
+          token = await getToken({ skipCache: true }).catch(() => null);
+        }
         if (token) {
           const headers = new Headers(init?.headers || (input instanceof Request ? input.headers : undefined));
           if (!headers.has("Authorization")) {
@@ -116,10 +119,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!isLoaded || !isSignedIn) return;
     setProfileError(null);
     try {
-      const token = await getToken().catch(() => null);
-      const res = await fetch("/api/profile", {
+      let token = await getToken().catch(() => null);
+      if (!token) {
+        token = await getToken({ skipCache: true }).catch(() => null);
+      }
+      let res = await fetch("/api/profile", {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
+      if (res.status === 401) {
+        const freshToken = await getToken({ skipCache: true }).catch(() => null);
+        if (freshToken) {
+          res = await fetch("/api/profile", {
+            headers: { Authorization: `Bearer ${freshToken}` },
+          });
+        }
+      }
       if (res.ok) {
         const json = await res.json();
         setProfile(json.profile || null);
@@ -280,6 +294,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
 
           <div className="flex items-center gap-2.5">
+            {isAdmin && (
+              <Link
+                href="/app/admin"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs font-mono-code text-xs font-semibold"
+                style={{
+                  backgroundColor: "var(--amber-light)",
+                  border: "1px solid var(--paper-ruled)",
+                  color: "var(--amber)",
+                }}
+              >
+                <Shield className="w-3.5 h-3.5" />
+                Admin Panel
+              </Link>
+            )}
             <span
               className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs font-mono-code text-xs"
               style={{

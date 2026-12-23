@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
+import { ensureSchemaColumns } from "@/db/ensure-schema";
 import { waitlistRegistrations } from "@/db/schema";
 import { getWhatsAppGroupUrl, sendWelcomeEmail } from "@/lib/email";
 
@@ -10,6 +11,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing confirmation token." }, { status: 400 });
   }
 
+  await ensureSchemaColumns();
   const db = getDb();
   const rows = await db
     .select()

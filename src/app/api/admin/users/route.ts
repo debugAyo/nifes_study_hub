@@ -1,15 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { clerkClient } from "@clerk/nextjs/server";
+import { clerkClient, createClerkClient } from "@clerk/nextjs/server";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { profiles, VALID_ROLES } from "@/db/schema";
 import {
   requireProfile,
+  getCleanClerkSecretKey,
   isAdminRole,
   isSuperuserRole,
   isSuperuserEmail,
 } from "@/lib/auth";
+
+async function getClerkBackendClient() {
+  const secretKey = getCleanClerkSecretKey();
+  if (secretKey) {
+    return createClerkClient({ secretKey });
+  }
+  return clerkClient();
+}
 
 const roleSchema = z.object({
   clerkId: z.string().min(1),
@@ -27,7 +36,7 @@ export async function GET() {
 
   // Merge live Clerk user directory so admins always see every signed-up user + verified email
   try {
-    const client = await clerkClient();
+    const client = await getClerkBackendClient();
     const clerkList = await client.users.getUserList({ limit: 100 });
     const clerkUsers = clerkList.data || [];
 
@@ -120,7 +129,7 @@ export async function PATCH(req: NextRequest) {
 
   // If the Clerk user hasn't created a Postgres row yet, hydrate and upsert it now
   try {
-    const client = await clerkClient();
+    const client = await getClerkBackendClient();
     const cu = await client.users.getUser(parsed.data.clerkId);
     const email =
       cu.primaryEmailAddress?.emailAddress ||

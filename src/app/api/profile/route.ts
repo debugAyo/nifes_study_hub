@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
+import { ensureSchemaColumns } from "@/db/ensure-schema";
 import { profiles, questions, levelRequests, VALID_LEVELS } from "@/db/schema";
-import { requireProfile, isAdminRole } from "@/lib/auth";
+import { requireProfile, requireProfileWithDiagnostics, isAdminRole } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { uploadToR2 } from "@/lib/r2";
 
@@ -15,9 +16,10 @@ const patchSchema = z.object({
 });
 
 export async function GET() {
-  const profile = await requireProfile({ syncClerk: true });
+  await ensureSchemaColumns();
+  const { profile, errorReason } = await requireProfileWithDiagnostics({ syncClerk: true });
   if (!profile) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: errorReason || "Unauthorized" }, { status: 401 });
   }
 
   const db = getDb();

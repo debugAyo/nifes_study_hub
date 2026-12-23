@@ -1,15 +1,50 @@
-import { auth, currentUser } from "@clerk/nextjs/server";
+import { headers } from "next/headers";
+import { auth, createClerkClient, currentUser, verifyToken } from "@clerk/nextjs/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
+import { ensureSchemaColumns } from "@/db/ensure-schema";
 import { profiles, VALID_LEVELS, type Profile } from "@/db/schema";
 import { sendWelcomeEmail } from "@/lib/email";
 
+const BUILT_IN_SUPERUSER_EMAILS = ["aolajide704@gmail.com"];
+
+export function getCleanClerkSecretKey(): string {
+  let raw = (process.env.CLERK_SECRET_KEY || "").trim();
+  if (raw.startsWith("CLERK_SECRET_KEY=")) {
+    raw = raw.slice("CLERK_SECRET_KEY=".length).trim();
+  }
+  raw = raw.replace(/^["']+|["']+$/g, "").trim();
+  return raw;
+}
+
+export function diagnoseClerkKeyConfig(): string | null {
+  const pk = (process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || "")
+    .trim()
+    .replace(/^["']+|["']+$/g, "");
+  const sk = getCleanClerkSecretKey();
+
+  if (!sk) {
+    return "Server configuration error: CLERK_SECRET_KEY is missing in Vercel Environment Variables.";
+  }
+  if (sk.includes("...") || sk.startsWith("#")) {
+    return "Server configuration error: CLERK_SECRET_KEY in Vercel is masked (contains '...') or commented. Reveal the full sk_live_ key in Clerk -> API Keys, update Vercel, and redeploy.";
+  }
+  if (pk.startsWith("pk_live_") && sk.startsWith("sk_test_")) {
+    return "Server key mismatch: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY is Production (pk_live_), while CLERK_SECRET_KEY in Vercel is still Test (sk_test_). Update CLERK_SECRET_KEY in Vercel to your sk_live_ key and redeploy.";
+  }
+  if (pk.startsWith("pk_test_") && sk.startsWith("sk_live_")) {
+    return "Server key mismatch: NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY is Test (pk_test_), while CLERK_SECRET_KEY in Vercel is Production (sk_live_). Make both keys match and redeploy.";
+  }
+  return null;
+}
+
 function parseSuperuserEmails(): string[] {
   const raw = (process.env.SUPERUSER_EMAILS || "").replace(/^["']|["']$/g, "");
-  return raw
+  const fromEnv = raw
     .split(/[,;\s]+/)
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
+  return Array.from(new Set([...BUILT_IN_SUPERUSER_EMAILS, ...fromEnv]));
 }
 
 export function isSuperuserEmail(email: string): boolean {
@@ -40,7 +75,6 @@ function extractClerkEmails(clerkUser: ClerkUserLike): {
     )
   );
 
-  // Prefer an email matching SUPERUSER_EMAILS if present so promotion is sticky in DB
   const superuserMatch = allEmails.find((e) => isSuperuserEmail(e)) || null;
   const primaryEmail =
     superuserMatch || primaryFromObj || primaryFromId || verified || first || null;
@@ -72,13 +106,103 @@ export function canAccessLevel(profile: Profile, level: string): boolean {
   return getAccessibleLevels(profile).includes(String(level));
 }
 
-export async function requireProfile(options?: {
-  syncClerk?: boolean;
-}): Promise<Profile | null> {
-  const { userId } = await auth();
-  if (!userId) return null;
+async function resolveAuthenticatedUser(): Promise<{
+  userId: string | null;
+  jwtEmail: string | null;
+  reason?: string;
+}> {
+  const keyDiag = diagnoseClerkKeyConfig();
 
+  try {
+    const authState = await auth();
+    if (authState?.userId) {
+      const claims = (authState.sessionClaims || {}) as Record<string, unknown>;
+      const claimEmail =
+        typeof claims.email === "string"
+          ? claims.email
+          : typeof claims.primary_email === "string"
+          ? claims.primary_email
+          : null;
+      return { userId: authState.userId, jwtEmail: claimEmail };
+    }
+  } catch (err) {
+    console.warn("[auth] clerkMiddleware auth() warning:", err);
+  }
+
+  // Fallback: cryptographically verify the Authorization Bearer JWT directly using sanitized secretKey
+  try {
+    const reqHeaders = await headers();
+    const authHeader = reqHeaders.get("authorization") || reqHeaders.get("Authorization") || "";
+    if (authHeader.startsWith("Bearer ")) {
+      const token = authHeader.slice("Bearer ".length).trim();
+      const secretKey = getCleanClerkSecretKey();
+      if (token && secretKey && !keyDiag) {
+        const verified = (await verifyToken(token, {
+          secretKey,
+          clockSkewInMs: 60_000,
+        })) as unknown as {
+          sub?: string;
+          email?: string;
+          data?: { sub?: string; email?: string };
+        };
+
+        const sub = verified?.sub || verified?.data?.sub || null;
+        const emailClaim = verified?.email || verified?.data?.email || null;
+        if (sub) {
+          return {
+            userId: sub,
+            jwtEmail: typeof emailClaim === "string" ? emailClaim : null,
+          };
+        }
+      }
+    }
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "Token verification failed";
+    console.error("[auth] Bearer verifyToken failed:", errMsg);
+    if (keyDiag) {
+      return { userId: null, jwtEmail: null, reason: keyDiag };
+    }
+    return {
+      userId: null,
+      jwtEmail: null,
+      reason: `Session token verification failed (${errMsg}). Check that CLERK_SECRET_KEY in Vercel matches your current Clerk Production instance.`,
+    };
+  }
+
+  return {
+    userId: null,
+    jwtEmail: null,
+    reason: keyDiag || "Unauthorized — no active verified Clerk session token reached the server.",
+  };
+}
+
+async function fetchClerkUserById(userId: string): Promise<ClerkUserLike | null> {
+  const secretKey = getCleanClerkSecretKey();
+  if (secretKey && !diagnoseClerkKeyConfig()) {
+    try {
+      const client = createClerkClient({ secretKey });
+      const user = await client.users.getUser(userId);
+      if (user) return user as unknown as ClerkUserLike;
+    } catch (err) {
+      console.error("[auth] createClerkClient.users.getUser failed:", err);
+    }
+  }
+  return currentUser().catch(() => null);
+}
+
+export async function requireProfileWithDiagnostics(options?: {
+  syncClerk?: boolean;
+}): Promise<{ profile: Profile | null; errorReason?: string }> {
+  await ensureSchemaColumns();
+
+  const resolved = await resolveAuthenticatedUser();
+  if (!resolved.userId) {
+    return { profile: null, errorReason: resolved.reason || "Unauthorized" };
+  }
+
+  const userId = resolved.userId;
   const db = getDb();
+
   const existing = await db
     .select()
     .from(profiles)
@@ -99,11 +223,11 @@ export async function requireProfile(options?: {
         .set({ role: "superuser", levelLocked: true, updatedAt: new Date() })
         .where(eq(profiles.clerkId, userId))
         .returning();
-      return promoted || prof;
+      return { profile: promoted || prof };
     }
 
     if (needsClerkRepair) {
-      const clerkUser = await currentUser().catch(() => null);
+      const clerkUser = await fetchClerkUserById(userId);
       if (clerkUser) {
         const { primaryEmail, allEmails } = extractClerkEmails(clerkUser);
         const shouldPromote =
@@ -145,27 +269,46 @@ export async function requireProfile(options?: {
             .set(updates)
             .where(eq(profiles.clerkId, userId))
             .returning();
-          if (synced) return synced;
+          if (synced) return { profile: synced };
         }
+      } else if (resolved.jwtEmail && isSuperuserEmail(resolved.jwtEmail) && prof.role !== "superuser") {
+        const [promoted] = await db
+          .update(profiles)
+          .set({
+            email: resolved.jwtEmail,
+            role: "superuser",
+            levelLocked: true,
+            updatedAt: new Date(),
+          })
+          .where(eq(profiles.clerkId, userId))
+          .returning();
+        if (promoted) return { profile: promoted };
       }
     }
 
-    return prof;
+    return { profile: prof };
   }
 
-  const clerkUser = await currentUser();
-  if (!clerkUser) return null;
+  const clerkUser = await fetchClerkUserById(userId);
+  const extracted = clerkUser
+    ? extractClerkEmails(clerkUser)
+    : {
+        primaryEmail: resolved.jwtEmail,
+        allEmails: resolved.jwtEmail ? [resolved.jwtEmail.toLowerCase()] : [],
+      };
 
-  const { primaryEmail, allEmails } = extractClerkEmails(clerkUser);
-  const email = primaryEmail || `${userId}@scholar.local`;
-  const fullName =
-    [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") ||
-    clerkUser.username ||
-    email.split("@")[0] ||
-    "Scholar";
-  const avatarUrl = clerkUser.imageUrl || null;
+  const email = extracted.primaryEmail || `${userId}@scholar.local`;
+  const fullName = clerkUser
+    ? [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ") ||
+      clerkUser.username ||
+      email.split("@")[0] ||
+      "Scholar"
+    : email.includes("@") && !email.endsWith("@scholar.local")
+    ? email.split("@")[0]
+    : "Scholar";
+  const avatarUrl = clerkUser?.imageUrl || null;
   const role =
-    allEmails.some(isSuperuserEmail) || isSuperuserEmail(email)
+    extracted.allEmails.some(isSuperuserEmail) || isSuperuserEmail(email)
       ? "superuser"
       : "user";
 
@@ -177,7 +320,7 @@ export async function requireProfile(options?: {
       fullName,
       avatarUrl,
       level: "100",
-      levelLocked: role === "superuser", // Regular scholars pick their level on first visit
+      levelLocked: role === "superuser",
       role,
     })
     .onConflictDoNothing()
@@ -201,7 +344,7 @@ export async function requireProfile(options?: {
         console.error("[auth] Welcome email error:", err);
       }
     }
-    return created;
+    return { profile: created };
   }
 
   const [fallback] = await db
@@ -210,5 +353,12 @@ export async function requireProfile(options?: {
     .where(eq(profiles.clerkId, userId))
     .limit(1);
 
-  return fallback || null;
+  return { profile: fallback || null, errorReason: fallback ? undefined : "Could not load scholar profile." };
+}
+
+export async function requireProfile(options?: {
+  syncClerk?: boolean;
+}): Promise<Profile | null> {
+  const { profile } = await requireProfileWithDiagnostics(options);
+  return profile;
 }
