@@ -22,6 +22,10 @@ function normalizeActivity(raw: unknown): StudyActivityData {
   const obj = raw as Partial<StudyActivityData>;
   return {
     activeDates: Array.isArray(obj.activeDates) ? obj.activeDates : [],
+    dailyCounts:
+      obj.dailyCounts && typeof obj.dailyCounts === "object"
+        ? obj.dailyCounts
+        : {},
     recentItems: Array.isArray(obj.recentItems) ? obj.recentItems : [],
   };
 }

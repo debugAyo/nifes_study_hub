@@ -10,6 +10,7 @@ export interface RecentStudyItem {
 
 export interface StudyActivityData {
   activeDates: string[];
+  dailyCounts?: Record<string, number>;
   recentItems: RecentStudyItem[];
 }
 
@@ -56,29 +57,48 @@ function addDaysKey(dateKey: string, deltaDays: number): string {
   return getTodayDateKey(dt);
 }
 
-export function computeStreakStats(activeDates: string[]): {
+export function computeStreakStats(
+  activeDates: string[],
+  dailyCounts?: Record<string, number>
+): {
   currentStreak: number;
   longestStreak: number;
   activeToday: boolean;
-  last7Days: Array<{ dateKey: string; label: string; active: boolean; isToday: boolean }>;
+  weeklyTotal: number;
+  last7Days: Array<{
+    dateKey: string;
+    label: string;
+    active: boolean;
+    count: number;
+    isToday: boolean;
+  }>;
 } {
   const uniqueSet = new Set(
     (activeDates || []).filter((d) => typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d))
   );
+  const counts = dailyCounts || {};
   const todayKey = getTodayDateKey();
   const yesterdayKey = addDaysKey(todayKey, -1);
-  const activeToday = uniqueSet.has(todayKey);
+  const activeToday = uniqueSet.has(todayKey) || Number(counts[todayKey] || 0) > 0;
 
   // Compute current streak (active today OR yesterday keeps streak alive)
   let currentStreak = 0;
-  let cursor = activeToday ? todayKey : uniqueSet.has(yesterdayKey) ? yesterdayKey : null;
-  while (cursor && uniqueSet.has(cursor)) {
+  let cursor = activeToday
+    ? todayKey
+    : uniqueSet.has(yesterdayKey) || Number(counts[yesterdayKey] || 0) > 0
+    ? yesterdayKey
+    : null;
+  while (cursor && (uniqueSet.has(cursor) || Number(counts[cursor] || 0) > 0)) {
     currentStreak += 1;
     cursor = addDaysKey(cursor, -1);
   }
 
   // Compute longest streak across all recorded dates
-  const sorted = Array.from(uniqueSet).sort();
+  const mergedKeys = new Set<string>(uniqueSet);
+  for (const [k, v] of Object.entries(counts)) {
+    if (Number(v) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(k)) mergedKeys.add(k);
+  }
+  const sorted = Array.from(mergedKeys).sort();
   let longestStreak = 0;
   let run = 0;
   for (let i = 0; i < sorted.length; i++) {
@@ -94,20 +114,32 @@ export function computeStreakStats(activeDates: string[]): {
 
   // Last 7 days strip (oldest -> today)
   const dayLabels = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const last7Days: Array<{ dateKey: string; label: string; active: boolean; isToday: boolean }> = [];
+  let weeklyTotal = 0;
+  const last7Days: Array<{
+    dateKey: string;
+    label: string;
+    active: boolean;
+    count: number;
+    isToday: boolean;
+  }> = [];
   for (let offset = -6; offset <= 0; offset++) {
     const dt = new Date();
     dt.setDate(dt.getDate() + offset);
     const key = getTodayDateKey(dt);
+    const rawCount = Number(counts[key] || 0);
+    const active = rawCount > 0 || uniqueSet.has(key);
+    const count = rawCount > 0 ? rawCount : active ? 1 : 0;
+    weeklyTotal += count;
     last7Days.push({
       dateKey: key,
       label: dayLabels[dt.getDay()],
-      active: uniqueSet.has(key),
+      active,
+      count,
       isToday: offset === 0,
     });
   }
 
-  return { currentStreak, longestStreak, activeToday, last7Days };
+  return { currentStreak, longestStreak, activeToday, weeklyTotal, last7Days };
 }
 
 export function formatRelativeTime(isoDate: string): string {
@@ -137,6 +169,10 @@ export function readLocalStudyActivity(userId?: string | null): StudyActivityDat
     const parsed = JSON.parse(raw) as Partial<StudyActivityData>;
     return {
       activeDates: Array.isArray(parsed.activeDates) ? parsed.activeDates : [],
+      dailyCounts:
+        parsed.dailyCounts && typeof parsed.dailyCounts === "object"
+          ? parsed.dailyCounts
+          : {},
       recentItems: Array.isArray(parsed.recentItems) ? parsed.recentItems : [],
     };
   } catch {
@@ -162,6 +198,15 @@ export function mergeActivityItem(
     .sort()
     .slice(-90);
 
+  const nextCounts: Record<string, number> = { ...(current.dailyCounts || {}) };
+  nextCounts[todayKey] = Number(nextCounts[todayKey] || 0) + 1;
+
+  // Keep only last 90 days in dailyCounts
+  const keepSet = new Set(nextDates);
+  for (const key of Object.keys(nextCounts)) {
+    if (!keepSet.has(key)) delete nextCounts[key];
+  }
+
   const newEntry: RecentStudyItem = {
     ...item,
     openedAt: new Date().toISOString(),
@@ -180,6 +225,7 @@ export function mergeActivityItem(
 
   return {
     activeDates: nextDates,
+    dailyCounts: nextCounts,
     recentItems: [newEntry, ...deduped].slice(0, 10),
   };
 }

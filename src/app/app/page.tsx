@@ -164,7 +164,8 @@ export default function DashboardPage() {
         )
       : null;
 
-  const streak = computeStreakStats(activity.activeDates);
+  const streak = computeStreakStats(activity.activeDates, activity.dailyCounts);
+  const maxDailyCount = Math.max(3, ...streak.last7Days.map((d) => d.count));
   const recentItems = activity.recentItems.slice(0, 4);
 
   const openRecentItem = (item: RecentStudyItem) => {
@@ -490,35 +491,84 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          <div className="grid grid-cols-7 gap-2 text-center">
-            {streak.last7Days.map((day) => (
-              <div key={day.dateKey} className="space-y-1.5">
+          {/* Active 7-Day Study Activity Bar Chart */}
+          <div className="surface-inset p-4 space-y-2.5">
+            <div className="flex items-center justify-between text-[11px] font-mono-code" style={{ color: "var(--ink-muted)" }}>
+              <span>7-DAY ACTIVITY</span>
+              <span style={{ color: streak.weeklyTotal > 0 ? "var(--sage)" : "var(--ink-muted)" }}>
+                {streak.weeklyTotal} session{streak.weeklyTotal !== 1 ? "s" : ""} this week
+              </span>
+            </div>
+
+            <div className="relative h-32 flex items-end justify-between gap-2 pt-5">
+              {/* Subtle reference lines */}
+              <div
+                className="pointer-events-none absolute inset-x-0 top-5 border-t border-dashed"
+                style={{ borderColor: "var(--paper-ruled)" }}
+              />
+              <div
+                className="pointer-events-none absolute inset-x-0 top-1/2 border-t border-dashed"
+                style={{ borderColor: "var(--paper-ruled)" }}
+              />
+              <div
+                className="pointer-events-none absolute inset-x-0 bottom-0 border-t"
+                style={{ borderColor: "var(--paper-ruled)" }}
+              />
+
+              {streak.last7Days.map((day) => {
+                const heightPct =
+                  day.count > 0
+                    ? Math.max(18, Math.round((day.count / maxDailyCount) * 100))
+                    : 6;
+                return (
+                  <div
+                    key={day.dateKey}
+                    className="relative z-10 flex-1 h-full flex flex-col items-center justify-end group"
+                    title={`${day.dateKey}: ${day.count} study action${day.count !== 1 ? "s" : ""}`}
+                  >
+                    <span
+                      className="font-mono-code text-[10px] font-semibold mb-1 transition-opacity"
+                      style={{
+                        color: day.isToday
+                          ? "var(--amber)"
+                          : day.count > 0
+                          ? "var(--sage)"
+                          : "var(--ink-faint)",
+                        opacity: day.count > 0 ? 1 : 0.45,
+                      }}
+                    >
+                      {day.count > 0 ? day.count : "0"}
+                    </span>
+                    <div
+                      className="w-full max-w-[34px] rounded-t-[3px] transition-all duration-500 ease-out group-hover:opacity-85"
+                      style={{
+                        height: `${heightPct}%`,
+                        backgroundColor: day.count > 0
+                          ? day.isToday
+                            ? "var(--amber)"
+                            : "var(--sage)"
+                          : "var(--paper-ruled)",
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-7 gap-2 text-center">
+              {streak.last7Days.map((day) => (
                 <div
-                  className="aspect-square rounded-xs flex items-center justify-center font-mono-code text-xs font-bold"
-                  style={{
-                    backgroundColor: day.active
-                      ? "var(--sage)"
-                      : "var(--paper-darker)",
-                    color: day.active ? "var(--paper-bright)" : "var(--ink-faint)",
-                    border: day.isToday
-                      ? "2px solid var(--amber)"
-                      : "1px solid var(--paper-ruled)",
-                  }}
-                  title={day.dateKey}
-                >
-                  {day.active ? "✓" : "·"}
-                </div>
-                <div
+                  key={`lbl-${day.dateKey}`}
                   className="font-mono-code text-[10px]"
                   style={{
                     color: day.isToday ? "var(--ink)" : "var(--ink-muted)",
                     fontWeight: day.isToday ? 700 : 400,
                   }}
                 >
-                  {day.label}
+                  {day.isToday ? "Today" : day.label}
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
 
           <div className="surface-inset p-3.5 text-xs" style={{ color: "var(--ink-soft)" }}>

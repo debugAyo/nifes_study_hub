@@ -34,6 +34,7 @@ export const profiles = pgTable("profiles", {
   studyActivity: jsonb("study_activity")
     .$type<{
       activeDates: string[];
+      dailyCounts?: Record<string, number>;
       recentItems: Array<{
         kind: "file" | "course" | "cbt";
         id?: number;
@@ -44,7 +45,7 @@ export const profiles = pgTable("profiles", {
         openedAt: string;
       }>;
     }>()
-    .default({ activeDates: [], recentItems: [] }),
+    .default({ activeDates: [], dailyCounts: {}, recentItems: [] }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
