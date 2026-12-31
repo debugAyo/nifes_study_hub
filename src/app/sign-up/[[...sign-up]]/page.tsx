@@ -34,12 +34,20 @@ interface Core3SignUp {
 }
 
 interface Core3SignInForSSO {
+  firstFactorVerification?: {
+    externalVerificationRedirectURL?: URL | string | null;
+  } | null;
   reset?: () => void | Promise<unknown>;
-  sso: (params: {
+  sso?: (params: {
     strategy: "oauth_google";
     redirectUrl: string;
     redirectCallbackUrl: string;
   }) => Promise<{ error?: ClerkErrorItem | null }>;
+  authenticateWithRedirect?: (params: {
+    strategy: "oauth_google";
+    redirectUrl: string;
+    redirectUrlComplete: string;
+  }) => Promise<unknown>;
 }
 
 export default function SignUpPage() {
@@ -61,6 +69,7 @@ export default function SignUpPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
+  const [googleRedirecting, setGoogleRedirecting] = useState(false);
   const [localError, setLocalError] = useState("");
 
   useEffect(() => {
@@ -156,27 +165,55 @@ export default function SignUpPage() {
   const handleGoogleSignUp = async () => {
     setLocalError("");
     if (!signIn) return;
+    setGoogleRedirecting(true);
+    const watchdog = window.setTimeout(() => {
+      setGoogleRedirecting(false);
+      setLocalError("Google redirect did not open. Please try again or create your account with email below.");
+    }, 8000);
+
     try {
+      const origin =
+        typeof window !== "undefined" ? window.location.origin : "https://studyhub.nifesfutminna.com.ng";
       if (typeof window !== "undefined") {
         window.sessionStorage.setItem("nifes_auth_origin", "/sign-up");
       }
-      const res = await signIn.sso({
-        strategy: "oauth_google",
-        redirectUrl: "/app",
-        redirectCallbackUrl: "/sso-callback",
-      });
-      if (res?.error) {
-        const msg =
-          res.error.longMessage ||
-          res.error.message ||
-          "Google sign-up failed. Make sure you are on studyhub.nifesfutminna.com.ng.";
-        if (isAlreadySignedInMsg(msg)) {
-          window.location.assign("/app");
+      if (typeof signIn.sso === "function") {
+        const res = await signIn.sso({
+          strategy: "oauth_google",
+          redirectUrl: `${origin}/app`,
+          redirectCallbackUrl: `${origin}/sso-callback`,
+        });
+        if (res?.error) {
+          window.clearTimeout(watchdog);
+          setGoogleRedirecting(false);
+          const msg =
+            res.error.longMessage ||
+            res.error.message ||
+            "Google sign-up could not start. Please create your account with email below.";
+          if (isAlreadySignedInMsg(msg)) {
+            window.location.assign("/app");
+            return;
+          }
+          setLocalError(msg);
           return;
         }
-        setLocalError(msg);
+        const extUrl = signIn.firstFactorVerification?.externalVerificationRedirectURL;
+        if (extUrl) {
+          window.setTimeout(() => {
+            window.location.assign(String(extUrl));
+          }, 150);
+          return;
+        }
+      } else if (typeof signIn.authenticateWithRedirect === "function") {
+        await signIn.authenticateWithRedirect({
+          strategy: "oauth_google",
+          redirectUrl: `${origin}/sso-callback`,
+          redirectUrlComplete: `${origin}/app`,
+        });
       }
     } catch (err: unknown) {
+      window.clearTimeout(watchdog);
+      setGoogleRedirecting(false);
       const msg = err instanceof Error ? err.message : "Google sign-up failed.";
       if (isAlreadySignedInMsg(msg)) {
         window.location.assign("/app");

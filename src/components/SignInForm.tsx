@@ -27,14 +27,22 @@ interface ClerkErrorItem {
 
 interface Core3SignIn {
   status?: string | null;
+  firstFactorVerification?: {
+    externalVerificationRedirectURL?: URL | string | null;
+  } | null;
   reset?: () => void | Promise<unknown>;
   create: (params: { identifier: string; strategy?: string }) => Promise<{ error?: unknown }>;
   password: (params: { emailAddress: string; password: string }) => Promise<{ error?: unknown }>;
-  sso: (params: {
+  sso?: (params: {
     strategy: "oauth_google";
     redirectUrl: string;
     redirectCallbackUrl: string;
   }) => Promise<{ error?: unknown }>;
+  authenticateWithRedirect?: (params: {
+    strategy: "oauth_google";
+    redirectUrl: string;
+    redirectUrlComplete: string;
+  }) => Promise<unknown>;
   emailCode: {
     sendCode: () => Promise<{ error?: unknown }>;
     verifyCode: (params: { code: string }) => Promise<{ error?: unknown }>;
@@ -91,7 +99,22 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
   const selfPath = isAdminPortal ? "/admin-login" : "/sign-in";
 
   const { isLoaded, isSignedIn } = useAuth();
-  const { signOut } = useClerk();
+  const clerkInstance = useClerk() as unknown as {
+    signOut: (opts?: { redirectUrl?: string }) => Promise<void>;
+    client?: {
+      signIn?: {
+        firstFactorVerification?: {
+          externalVerificationRedirectURL?: URL | string | null;
+        } | null;
+        authenticateWithRedirect?: (params: {
+          strategy: "oauth_google";
+          redirectUrl: string;
+          redirectUrlComplete: string;
+        }) => Promise<unknown>;
+      };
+    };
+  };
+  const { signOut } = clerkInstance;
   const signInHook = useSignIn() as unknown as Core3UseSignInReturn;
   const signIn = signInHook.signIn;
   const errors = signInHook.errors;
@@ -124,6 +147,13 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
       window.location.replace("/app");
     }
   }, [isLoaded, isSignedIn]);
+
+  // Reset Google button loading state if browser restores page from Back/Forward cache
+  useEffect(() => {
+    const onPageShow = () => setGoogleRedirecting(false);
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
 
   const resetSignInAttempt = async () => {
     if (!signIn || typeof signIn.reset !== "function") return;
@@ -365,34 +395,78 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
     }
 
     setGoogleRedirecting(true);
+    const watchdog = window.setTimeout(() => {
+      setGoogleRedirecting(false);
+      setLocalError(
+        "Google redirect took too long to respond. Please tap Continue with Google again, or sign in directly below with your username/email and password."
+      );
+    }, 8000);
+
     try {
-      await resetSignInAttempt();
+      // Only reset if an incomplete email/password attempt is currently mid-step
+      if (signIn.status === "needs_first_factor" || signIn.status === "needs_second_factor") {
+        await resetSignInAttempt();
+      }
+
+      const origin =
+        typeof window !== "undefined" ? window.location.origin : "https://studyhub.nifesfutminna.com.ng";
+      const callbackUrl = `${origin}/sso-callback`;
+      const targetUrl = `${origin}/app`;
+
       if (typeof window !== "undefined") {
         window.sessionStorage.setItem("nifes_auth_origin", selfPath);
       }
-      const res = await signIn.sso({
-        strategy: "oauth_google",
-        redirectUrl: "/app",
-        redirectCallbackUrl: "/sso-callback",
-      });
-      if (res?.error) {
-        setGoogleRedirecting(false);
-        const msg = extractClerkError(
-          res.error,
-          "Google sign-in is temporarily unavailable — we are working on it. Please sign in with your username/email and password."
-        );
-        if (isAlreadySignedInMsg(msg)) {
-          setEnteringHub(true);
-          window.location.assign("/app");
+
+      if (typeof signIn.sso === "function") {
+        const res = await signIn.sso({
+          strategy: "oauth_google",
+          redirectCallbackUrl: callbackUrl,
+          redirectUrl: targetUrl,
+        });
+
+        if (res?.error) {
+          window.clearTimeout(watchdog);
+          setGoogleRedirecting(false);
+          const msg = extractClerkError(
+            res.error,
+            "Google sign-in could not start. Please use your username/email and password below."
+          );
+          if (isAlreadySignedInMsg(msg)) {
+            setEnteringHub(true);
+            window.location.assign("/app");
+            return;
+          }
+          setLocalError(toFriendlyError(msg));
           return;
         }
-        setLocalError(toFriendlyError(msg));
+
+        // Fallback explicit browser redirect if Clerk populated externalVerificationRedirectURL without navigating
+        const extUrl =
+          signIn.firstFactorVerification?.externalVerificationRedirectURL ||
+          clerkInstance.client?.signIn?.firstFactorVerification?.externalVerificationRedirectURL;
+        if (extUrl) {
+          window.setTimeout(() => {
+            window.location.assign(String(extUrl));
+          }, 150);
+          return;
+        }
+      }
+
+      const legacyFn =
+        signIn.authenticateWithRedirect || clerkInstance.client?.signIn?.authenticateWithRedirect;
+      if (typeof legacyFn === "function") {
+        await legacyFn.call(clerkInstance.client?.signIn || signIn, {
+          strategy: "oauth_google",
+          redirectUrl: callbackUrl,
+          redirectUrlComplete: targetUrl,
+        });
       }
     } catch (err: unknown) {
+      window.clearTimeout(watchdog);
       setGoogleRedirecting(false);
       const msg = extractClerkError(
         err,
-        "Google sign-in is temporarily unavailable — we are working on it."
+        "Google sign-in is temporarily unavailable. Please sign in below with your username/email and password."
       );
       if (isAlreadySignedInMsg(msg)) {
         setEnteringHub(true);
@@ -403,7 +477,8 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
     }
   };
 
-  const busy = fetchStatus === "fetching" || googleRedirecting || resolvingId;
+  const formBusy = fetchStatus === "fetching" || resolvingId;
+  const busy = formBusy;
   const clerkReady = Boolean(isLoaded && signIn);
 
   const fieldsMap = errors?.fields;
@@ -729,7 +804,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
 
                 <button
                   type="button"
-                  disabled={busy || !clerkReady}
+                  disabled={googleRedirecting || formBusy || !clerkReady}
                   onClick={handleGoogleSignIn}
                   className="btn-outline w-full py-2.5"
                 >

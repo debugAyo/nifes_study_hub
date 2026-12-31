@@ -321,6 +321,39 @@ function LevelLibraryContent() {
             <div key={i} className="surface-card p-6 h-32 animate-pulse" />
           ))}
         </div>
+      ) : level !== "100" &&
+        materials.length === 0 &&
+        questions.length === 0 ? (
+        <div className="surface-card p-10 text-center max-w-2xl mx-auto space-y-4">
+          <span
+            className="font-mono-code text-xs font-semibold uppercase tracking-wider px-3 py-1 rounded-xs inline-block"
+            style={{
+              backgroundColor: "var(--amber-light)",
+              color: "var(--amber)",
+              border: "1px solid var(--paper-ruled)",
+            }}
+          >
+            Coming Soon
+          </span>
+          <h2 className="font-serif-editorial text-2xl md:text-3xl font-semibold">
+            {level} Level Archive Is Rolling Out Soon
+          </h2>
+          <p className="text-sm leading-relaxed max-w-lg mx-auto" style={{ color: "var(--ink-soft)" }}>
+            We are launching first with the complete <strong>100 Level First Semester</strong> study archive while
+            compiling verified past questions and lecture PDFs for 200L through 500L across departments.
+          </p>
+          <p className="text-xs" style={{ color: "var(--ink-muted)" }}>
+            Have clean {level} Level past-question PDFs or handouts? Contribute them early so your department goes live faster.
+          </p>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <Link href="/app/contribute" className="btn-ink">
+              <PlusCircle className="w-4 h-4" /> Contribute {level}L Material
+            </Link>
+            <Link href="/app" className="btn-outline">
+              Back to Dashboard
+            </Link>
+          </div>
+        </div>
       ) : (
         <div className="space-y-8">
           {/* Uploaded Files Section */}

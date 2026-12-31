@@ -527,6 +527,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           const allowed = canAccessLevel(lvl);
           const href = `/app/questions/${lvl}`;
           const active = pathname === href;
+          const isComingSoon = lvl !== "100";
           if (!allowed) {
             return (
               <button
@@ -535,12 +536,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() =>
                   showToast(
                     "error",
-                    `${lvl} Level archive requires Admin approval. Submit a Level Upgrade Request in your Profile.`
+                    isComingSoon
+                      ? `${lvl} Level archive is coming soon — 100 Level First Semester is live first.`
+                      : `${lvl} Level archive requires Admin approval. Submit a Level Upgrade Request in your Profile.`
                   )
                 }
-                className="w-full flex items-center justify-between px-3 py-2 text-sm rounded-xs opacity-60 cursor-pointer text-left"
+                className="w-full flex items-center justify-between px-3 py-2 text-sm rounded-xs opacity-65 cursor-pointer text-left"
                 style={{ color: "var(--ink-muted)" }}
-                title={`${lvl} Level requires Admin approval`}
+                title={
+                  isComingSoon
+                    ? `${lvl} Level archive coming soon`
+                    : `${lvl} Level requires Admin approval`
+                }
               >
                 <span className="flex items-center gap-2.5">
                   <span
@@ -549,7 +556,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   />
                   {lvl} Level
                 </span>
-                <Lock className="w-3.5 h-3.5" />
+                <span className="flex items-center gap-1.5">
+                  {isComingSoon && (
+                    <span
+                      className="font-mono-code text-[9px] uppercase px-1.5 py-0.5 rounded-xs"
+                      style={{
+                        backgroundColor: "var(--paper-darker)",
+                        color: "var(--ink-muted)",
+                      }}
+                    >
+                      Soon
+                    </span>
+                  )}
+                  <Lock className="w-3.5 h-3.5" />
+                </span>
               </button>
             );
           }
@@ -572,6 +592,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 />
                 {lvl} Level
               </span>
+              {isComingSoon ? (
+                <span
+                  className="font-mono-code text-[9px] uppercase px-1.5 py-0.5 rounded-xs"
+                  style={{
+                    backgroundColor: "var(--amber-light)",
+                    color: "var(--amber)",
+                  }}
+                >
+                  Soon
+                </span>
+              ) : (
+                <span
+                  className="font-mono-code text-[9px] uppercase px-1.5 py-0.5 rounded-xs"
+                  style={{
+                    backgroundColor: "var(--sage-light)",
+                    color: "var(--sage)",
+                  }}
+                >
+                  Live
+                </span>
+              )}
             </Link>
           );
         })}

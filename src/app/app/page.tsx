@@ -357,19 +357,36 @@ export default function DashboardPage() {
             <div className="flex items-center gap-3.5">
               <FileText
                 className="w-7 h-7 shrink-0"
-                style={{ color: "var(--ink-faint)" }}
+                style={{ color: activeLevel !== "100" ? "var(--amber)" : "var(--ink-faint)" }}
               />
               <div>
-                <h3 className="font-serif-editorial text-lg font-semibold">
-                  No study files uploaded for {activeLevel} Level yet
-                </h3>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-serif-editorial text-lg font-semibold">
+                    {activeLevel !== "100"
+                      ? `${activeLevel} Level Course Packs — Coming Soon`
+                      : `No study files uploaded for ${activeLevel} Level yet`}
+                  </h3>
+                  {activeLevel !== "100" && (
+                    <span
+                      className="font-mono-code text-[10px] font-semibold uppercase px-2 py-0.5 rounded-xs"
+                      style={{
+                        backgroundColor: "var(--amber-light)",
+                        color: "var(--amber)",
+                      }}
+                    >
+                      Coming Soon
+                    </span>
+                  )}
+                </div>
                 <p className="text-xs mt-0.5" style={{ color: "var(--ink-muted)" }}>
-                  Upload a compiled past-question PDF or lecture note to populate the library.
+                  {activeLevel !== "100"
+                    ? "100 Level First Semester launched first. Upper-level departmental packs are rolling out next — you can already upload PDFs early to help build your level's archive."
+                    : "Upload a compiled past-question PDF or lecture note to populate the library."}
                 </p>
               </div>
             </div>
             <Link href="/app/contribute" className="btn-ink text-xs">
-              Upload First File
+              {activeLevel !== "100" ? "Contribute Early" : "Upload First File"}
             </Link>
           </div>
         ) : (
@@ -486,13 +503,17 @@ export default function DashboardPage() {
           <div className="surface-card p-8 text-center">
             <BookOpen
               className="w-8 h-8 mx-auto mb-3"
-              style={{ color: "var(--ink-faint)" }}
+              style={{ color: activeLevel !== "100" ? "var(--amber)" : "var(--ink-faint)" }}
             />
             <h3 className="font-serif-editorial text-lg font-semibold mb-1">
-              No {activeLevel} Level courses indexed yet
+              {activeLevel !== "100"
+                ? `${activeLevel} Level Subject Archive Coming Soon`
+                : `No ${activeLevel} Level courses indexed yet`}
             </h3>
-            <p className="text-sm mb-4" style={{ color: "var(--ink-muted)" }}>
-              Contribute past questions or course PDFs to start building your level&apos;s archive.
+            <p className="text-sm mb-4 max-w-lg mx-auto" style={{ color: "var(--ink-muted)" }}>
+              {activeLevel !== "100"
+                ? "We are kicking off with 100 Level First Semester and rolling out 200L–500L departmental archives next. Have past questions or PDFs for your courses? Share them early below."
+                : "Contribute past questions or course PDFs to start building your level's archive."}
             </p>
             <Link href="/app/contribute" className="btn-ink">
               Contribute First Item
