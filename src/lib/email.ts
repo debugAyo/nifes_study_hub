@@ -313,16 +313,19 @@ export function buildLaunchEmailPayload(recipient: LaunchRecipient) {
   const safeEmail = escapeHtml(recipient.email);
 
   const bodyHtml = `
-    <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; line-height: 1.65; color: #353b37; margin: 0 0 18px;">
-      Hi ${firstName}, <strong>NIFES Study Hub</strong> is now officially open. Your workspace is ready for <strong>${safeLevel} Level</strong>.
+    <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 15px; line-height: 1.65; color: #353b37; margin: 0 0 14px;">
+      Happy New Year 2027, ${firstName}. <strong>NIFES Study Hub</strong> is now officially open.
+    </p>
+    <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; line-height: 1.65; color: #353b37; margin: 0 0 18px;">
+      We are launching first with the complete <strong>100 Level First Semester</strong> study archive — with course libraries and past questions for <strong>200L–500L</strong> rolling out next. Your workspace is registered for <strong>${safeLevel} Level</strong>.
     </p>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #ece8dc; border: 1px solid #e5e1d5; margin: 0 0 22px;">
       <tr>
         <td style="padding: 16px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 13px; color: #353b37; line-height: 1.85;">
-          <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">01</span>&nbsp; Past questions for your department</div>
-          <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">02</span>&nbsp; Timed CBT practice that feels like the real exam</div>
-          <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">03</span>&nbsp; Course notes and materials</div>
-          <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">04</span>&nbsp; CGPA tracker and study tools</div>
+          <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">01</span>&nbsp; Course libraries with inline PDF reading &amp; downloads</div>
+          <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">02</span>&nbsp; Timed CBT practice with instant grades &amp; explanations</div>
+          <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">03</span>&nbsp; Personal study streak, activity chart &amp; recent history</div>
+          <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">04</span>&nbsp; 5.0 CGPA calculator, scientific calculator &amp; Pomodoro timer</div>
         </td>
       </tr>
     </table>
@@ -332,43 +335,44 @@ export function buildLaunchEmailPayload(recipient: LaunchRecipient) {
       </a>
     </p>
     <p style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 14px; line-height: 1.65; color: #353b37; margin: 0 0 18px;">
-      Please sign up with the same email you registered with (<strong>${safeEmail}</strong>) so your level is set up cleanly. The Study Hub is free for every FUTMinna student — feel free to share it with your coursemates.
+      Please sign up with the same email you registered with (<strong>${safeEmail}</strong>) so your level is set up cleanly. The Study Hub is free for every FUTMinna student — feel free to share it with your coursemates, and upload any clean past-question PDFs to help build your department&apos;s archive.
     </p>
     <p style="font-family: Georgia, 'Times New Roman', serif; font-size: 14px; line-height: 1.6; color: #161816; margin: 0;">
-      Study diligently, and stay prayerful.<br />
+      Wishing you a fruitful 2027. Study diligently, and stay prayerful.<br />
       <span style="color: #6e7771;">NIFES FUTMinna Academic Team</span>
     </p>
   `;
 
   const html = renderEmailShell({
-    previewText: "Past questions, CBT practice and course notes for your level are ready.",
-    eyebrow: "NOW OPEN",
+    previewText: "Happy New Year 2027 — NIFES Study Hub is officially open.",
+    eyebrow: "HAPPY NEW YEAR 2027 · NOW OPEN",
     headline: "The Study Hub is live.",
     bodyHtml,
   });
 
   const text = [
-    `Hi ${rawFirst},`,
+    `Happy New Year 2027, ${rawFirst}.`,
     "",
-    `NIFES Study Hub is now officially open. Your workspace is ready for ${recipient.level || "100"} Level.`,
+    "NIFES Study Hub is now officially open.",
+    `We are launching first with the complete 100 Level First Semester study archive — with course libraries and past questions for 200L–500L rolling out next. Your workspace is registered for ${recipient.level || "100"} Level.`,
     "",
-    "01 - Past questions for your department",
-    "02 - Timed CBT practice that feels like the real exam",
-    "03 - Course notes and materials",
-    "04 - CGPA tracker and study tools",
+    "01 - Course libraries with inline PDF reading & downloads",
+    "02 - Timed CBT practice with instant grades & explanations",
+    "03 - Personal study streak, activity chart & recent history",
+    "04 - 5.0 CGPA calculator, scientific calculator & Pomodoro timer",
     "",
     `Open Study Hub: ${signUpUrl}`,
     "",
-    `Please sign up with the same email you registered with (${recipient.email}). The Study Hub is free for every FUTMinna student — feel free to share it with your coursemates.`,
+    `Please sign up with the same email you registered with (${recipient.email}). The Study Hub is free for every FUTMinna student — feel free to share it with your coursemates, and upload any clean past-question PDFs to help build your department's archive.`,
     "",
-    "Study diligently, and stay prayerful.",
+    "Wishing you a fruitful 2027. Study diligently, and stay prayerful.",
     "NIFES FUTMinna Academic Team",
   ].join("\n");
 
   return {
     from: getEmailFrom(),
     to: [recipient.email],
-    subject: `NIFES Study Hub is now open, ${rawFirst}`,
+    subject: `Happy New Year — NIFES Study Hub is now open, ${rawFirst}`,
     html,
     text,
   };
