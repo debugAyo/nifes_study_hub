@@ -3,20 +3,29 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
-  BookOpen,
-  Clock,
-  FileText,
   ArrowRight,
-  PlusCircle,
-  Download,
+  Clock,
   Eye,
+  FileText,
+  Flame,
+  FolderOpen,
+  History,
+  PlusCircle,
   Send,
+  Trophy,
 } from "lucide-react";
 import { useScholarProfile } from "@/components/AppShell";
-import { formatBytes } from "@/lib/materials-validation";
 import {
-  getMaterialDownloadUrl,
-  getMaterialFormatBadge,
+  computeStreakStats,
+  formatRelativeTime,
+  getCourseSubtitle,
+  readLocalStudyActivity,
+  recordStudyActivity,
+  writeLocalStudyActivity,
+  type RecentStudyItem,
+  type StudyActivityData,
+} from "@/lib/study-activity";
+import {
   MaterialPreviewModal,
   type PreviewableMaterial,
 } from "@/components/MaterialPreviewModal";
@@ -26,7 +35,6 @@ interface QuestionRow {
   level: string;
   course: string;
   code: string;
-  year: string;
   type: string;
   status?: string;
   userId?: string | null;
@@ -50,8 +58,18 @@ export default function DashboardPage() {
   const [questions, setQuestions] = useState<QuestionRow[]>([]);
   const [materials, setMaterials] = useState<MaterialRow[]>([]);
   const [sessions, setSessions] = useState<QuizSessionRow[]>([]);
+  const [activity, setActivity] = useState<StudyActivityData>({
+    activeDates: [],
+    recentItems: [],
+  });
   const [loading, setLoading] = useState(true);
   const [previewItem, setPreviewItem] = useState<MaterialRow | null>(null);
+
+  useEffect(() => {
+    if (profile?.clerkId) {
+      setActivity(readLocalStudyActivity(profile.clerkId));
+    }
+  }, [profile?.clerkId]);
 
   useEffect(() => {
     let active = true;
@@ -65,12 +83,22 @@ export default function DashboardPage() {
       fetch("/api/quiz-sessions")
         .then((r) => (r.ok ? r.json() : { data: [] }))
         .catch(() => ({ data: [] })),
+      fetch("/api/activity")
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
     ])
-      .then(([qRes, mRes, sRes]) => {
+      .then(([qRes, mRes, sRes, aRes]) => {
         if (!active) return;
         setQuestions(qRes.data || []);
         setMaterials(mRes.data || []);
         setSessions(sRes.data || []);
+        if (aRes?.data) {
+          const remote = aRes.data as StudyActivityData;
+          setActivity(remote);
+          if (profile?.clerkId) {
+            writeLocalStudyActivity(profile.clerkId, remote);
+          }
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -78,60 +106,46 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [profile?.level]);
+  }, [profile?.clerkId, profile?.level]);
 
   const activeLevel = profile?.level || "100";
   const hour = new Date().getHours();
   const greeting =
     hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
-  // Index courses across BOTH past questions AND uploaded study materials
+  // Count distinct course folders across both materials & questions
   const courseMap = new Map<
     string,
-    {
-      course: string;
-      code: string;
-      level: string;
-      questionCount: number;
-      materialCount: number;
-    }
+    { course: string; level: string; files: number; questions: number }
   >();
-
-  questions.forEach((q) => {
-    const cleanCourse = q.course.trim();
-    const key = `${q.level}|${cleanCourse.toLowerCase()}`;
-    const curr = courseMap.get(key) || {
-      course: cleanCourse,
-      code: q.code || "",
-      level: q.level,
-      questionCount: 0,
-      materialCount: 0,
-    };
-    curr.questionCount += 1;
-    if (!curr.code && q.code) curr.code = q.code;
-    courseMap.set(key, curr);
-  });
-
   materials.forEach((m) => {
-    const cleanCourse = m.course.trim();
-    const key = `${m.level}|${cleanCourse.toLowerCase()}`;
+    const clean = m.course.trim();
+    const key = `${m.level}|${clean.toLowerCase()}`;
     const curr = courseMap.get(key) || {
-      course: cleanCourse,
-      code: m.code || "",
+      course: clean,
       level: m.level,
-      questionCount: 0,
-      materialCount: 0,
+      files: 0,
+      questions: 0,
     };
-    curr.materialCount += 1;
-    if (!curr.code && m.code) curr.code = m.code;
+    curr.files += 1;
     courseMap.set(key, curr);
   });
+  questions.forEach((q) => {
+    const clean = q.course.trim();
+    const key = `${q.level}|${clean.toLowerCase()}`;
+    const curr = courseMap.get(key) || {
+      course: clean,
+      level: q.level,
+      files: 0,
+      questions: 0,
+    };
+    curr.questions += 1;
+    courseMap.set(key, curr);
+  });
+  const topCourses = Array.from(courseMap.values())
+    .sort((a, b) => b.files + b.questions - (a.files + a.questions))
+    .slice(0, 4);
 
-  const courses = Array.from(courseMap.values()).sort((a, b) =>
-    a.course.localeCompare(b.course)
-  );
-
-  // Personal sent contributions count (Questions + Uploaded Files)
   const mySentQuestions = profile?.clerkId
     ? questions.filter((q) => q.userId === profile.clerkId)
     : [];
@@ -139,19 +153,51 @@ export default function DashboardPage() {
     ? materials.filter((m) => m.userId === profile.clerkId)
     : [];
   const myTotalSent = mySentQuestions.length + mySentMaterials.length;
-  const myPendingSent =
-    mySentQuestions.filter((q) => q.status === "pending").length +
-    mySentMaterials.filter((m) => m.status === "pending").length;
 
-  const mySentHref =
-    mySentMaterials.length > 0
-      ? "/app/materials?filter=mine"
-      : mySentQuestions.length > 0
-      ? "/app/profile#contributions"
-      : "/app/contribute";
+  const avgScore =
+    sessions.length > 0
+      ? Math.round(
+          sessions.reduce(
+            (sum, s) => sum + (s.score / Math.max(1, s.total)) * 100,
+            0
+          ) / sessions.length
+        )
+      : null;
+
+  const streak = computeStreakStats(activity.activeDates);
+  const recentItems = activity.recentItems.slice(0, 4);
+
+  const openRecentItem = (item: RecentStudyItem) => {
+    if (item.kind === "file" && item.id) {
+      const match = materials.find((m) => m.id === item.id);
+      if (match) {
+        setPreviewItem(match);
+        void recordStudyActivity(profile?.clerkId, {
+          kind: "file",
+          id: match.id,
+          title: match.title,
+          course: match.course,
+          level: match.level,
+          badge: item.badge || "PDF",
+        });
+        return;
+      }
+      window.open(`/api/materials/${item.id}/file`, "_blank", "noopener,noreferrer");
+      return;
+    }
+    if (item.kind === "cbt") {
+      window.location.assign(
+        `/app/cbt?course=${encodeURIComponent(item.course)}`
+      );
+      return;
+    }
+    window.location.assign(
+      `/app/materials?course=${encodeURIComponent(item.course)}`
+    );
+  };
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-7">
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -160,20 +206,19 @@ export default function DashboardPage() {
             style={{ color: "var(--sage)" }}
           >
             {greeting} ·{" "}
-            {isAdmin
-              ? "All Levels Workspace"
-              : `${activeLevel} Level Workspace`}
+            {isAdmin ? "All Levels Workspace" : `${activeLevel} Level Workspace`}
           </p>
           <h1 className="font-serif-editorial text-3xl md:text-4xl font-semibold">
-            Your Study Hub
+            Welcome back, {(profile?.fullName || "Scholar").split(/\s+/)[0]}
           </h1>
           <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
-            Past questions, uploaded study files, and timed CBT practice tailored to your academic level.
+            Your study streak, recently opened materials, and exam history at a glance.
           </p>
         </div>
+
         <div className="flex flex-wrap gap-2">
           <Link href="/app/materials" className="btn-outline">
-            <FileText className="w-4 h-4" /> Files Library
+            <FolderOpen className="w-4 h-4" /> Course Libraries
           </Link>
           <Link href="/app/cbt" className="btn-sage">
             <Clock className="w-4 h-4" /> Launch CBT Exam
@@ -184,87 +229,87 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Clickable KPI Cards */}
+      {/* 5 Clean Clickable KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-        <Link
-          href={`/app/questions/${activeLevel}?tab=questions`}
-          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5 hover:border-current group"
-          style={{ borderColor: "var(--paper-ruled)" }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span
-              className="font-mono-code text-[11px] uppercase tracking-wider"
-              style={{ color: "var(--ink-muted)" }}
-            >
-              Accessible Questions
-            </span>
-            <ArrowRight
-              className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 shrink-0"
-              style={{ color: "var(--sage)" }}
-            />
-          </div>
-          <div className="font-mono-code text-3xl font-bold mt-2">
-            {loading ? "—" : questions.length}
-          </div>
-          <div className="text-xs mt-1" style={{ color: "var(--ink-muted)" }}>
-            {isAdmin ? "Across all levels" : `In ${activeLevel} Level`}
-          </div>
-        </Link>
-
         <a
-          href={courses.length > 0 ? "#browse-courses" : "/app/contribute"}
-          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5 hover:border-current group"
-          style={{ borderColor: "var(--paper-ruled)" }}
+          href="#study-streak"
+          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5"
         >
           <div className="flex items-center justify-between gap-2">
             <span
               className="font-mono-code text-[11px] uppercase tracking-wider"
               style={{ color: "var(--ink-muted)" }}
             >
-              Courses Indexed
+              Study Streak
             </span>
-            <ArrowRight
-              className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 shrink-0"
-              style={{ color: "var(--sage)" }}
+            <Flame
+              className="w-4 h-4 shrink-0"
+              style={{
+                color: streak.currentStreak > 0 ? "var(--amber)" : "var(--ink-faint)",
+              }}
             />
           </div>
           <div className="font-mono-code text-3xl font-bold mt-2">
-            {loading ? "—" : courses.length}
+            {streak.currentStreak}
+            <span className="text-sm font-normal ml-1" style={{ color: "var(--ink-muted)" }}>
+              day{streak.currentStreak !== 1 ? "s" : ""}
+            </span>
           </div>
-          <div className="text-xs mt-1" style={{ color: "var(--ink-muted)" }}>
-            {courses.length > 0 ? "Browse active subjects" : "Add first subject"}
+          <div
+            className="text-xs mt-1"
+            style={{
+              color: streak.activeToday ? "var(--sage)" : "var(--ink-muted)",
+            }}
+          >
+            {streak.activeToday ? "Studied today" : "Open a file to log today"}
           </div>
         </a>
 
         <Link
           href="/app/materials"
-          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5 hover:border-current group"
-          style={{ borderColor: "var(--paper-ruled)" }}
+          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5 group"
         >
           <div className="flex items-center justify-between gap-2">
             <span
               className="font-mono-code text-[11px] uppercase tracking-wider"
               style={{ color: "var(--ink-muted)" }}
             >
-              Study Materials
+              Course Libraries
             </span>
-            <ArrowRight
-              className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 shrink-0"
-              style={{ color: "var(--sage)" }}
-            />
+            <FolderOpen className="w-4 h-4 shrink-0" style={{ color: "var(--sage)" }} />
           </div>
           <div className="font-mono-code text-3xl font-bold mt-2">
-            {loading ? "—" : materials.length}
+            {loading ? "—" : courseMap.size}
           </div>
           <div className="text-xs mt-1" style={{ color: "var(--sage)" }}>
-            Open Files Library
+            Open folders →
           </div>
         </Link>
 
         <Link
-          href={mySentHref}
-          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5 hover:border-current group"
-          style={{ borderColor: "var(--paper-ruled)" }}
+          href="/app/cbt"
+          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span
+              className="font-mono-code text-[11px] uppercase tracking-wider"
+              style={{ color: "var(--ink-muted)" }}
+            >
+              CBT Question Bank
+            </span>
+            <Clock className="w-4 h-4 shrink-0" style={{ color: "var(--sage)" }} />
+          </div>
+          <div className="font-mono-code text-3xl font-bold mt-2">
+            {loading ? "—" : questions.length}
+          </div>
+          <div className="text-xs mt-1" style={{ color: "var(--ink-muted)" }}>
+            Ready for timed mocks
+          </div>
+        </Link>
+
+        <Link
+          href={mySentMaterials.length > 0 ? "/app/materials?filter=mine" : "/app/contribute"}
+          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -273,31 +318,20 @@ export default function DashboardPage() {
             >
               My Sent Items
             </span>
-            <Send
-              className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 shrink-0"
-              style={{ color: "var(--sage)" }}
-            />
+            <Send className="w-4 h-4 shrink-0" style={{ color: "var(--sage)" }} />
           </div>
           <div className="font-mono-code text-3xl font-bold mt-2">
             {loading ? "—" : myTotalSent}
           </div>
           <div className="text-xs mt-1" style={{ color: "var(--ink-muted)" }}>
-            {loading
-              ? "Checking…"
-              : myTotalSent === 0
-              ? "Send a file or question"
-              : `${mySentMaterials.length} File${
-                  mySentMaterials.length !== 1 ? "s" : ""
-                } · ${mySentQuestions.length} PQ${
-                  mySentQuestions.length !== 1 ? "s" : ""
-                }${myPendingSent > 0 ? ` (${myPendingSent} pending)` : ""}`}
+            {mySentMaterials.length} File{mySentMaterials.length !== 1 ? "s" : ""} ·{" "}
+            {mySentQuestions.length} PQ{mySentQuestions.length !== 1 ? "s" : ""}
           </div>
         </Link>
 
-        <Link
-          href={sessions.length > 0 ? "#recent-cbt" : "/app/cbt"}
-          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5 hover:border-current group col-span-2 sm:col-span-1"
-          style={{ borderColor: "var(--paper-ruled)" }}
+        <a
+          href="#study-history"
+          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5 col-span-2 sm:col-span-1"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -306,329 +340,366 @@ export default function DashboardPage() {
             >
               CBT Attempts
             </span>
-            <ArrowRight
-              className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 shrink-0"
-              style={{ color: "var(--sage)" }}
-            />
+            <Trophy className="w-4 h-4 shrink-0" style={{ color: "var(--amber)" }} />
           </div>
           <div className="font-mono-code text-3xl font-bold mt-2">
             {loading ? "—" : sessions.length}
           </div>
           <div className="text-xs mt-1" style={{ color: "var(--ink-muted)" }}>
-            {sessions.length > 0 ? "View recorded scores" : "Start practice test"}
+            {avgScore !== null ? `Avg accuracy: ${avgScore}%` : "No attempts yet"}
           </div>
-        </Link>
+        </a>
       </div>
 
-      {/* Uploaded Files Library Quick Shelf */}
-      <section>
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+      {/* Continue Studying — What You Last Opened */}
+      <section className="surface-card p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-serif-editorial text-2xl font-semibold">
-              Uploaded Files Library
+              Continue Studying
             </h2>
-            <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
-              Preview or download past question PDFs, lecture notes, and study handouts.
+            <p className="text-xs mt-0.5" style={{ color: "var(--ink-muted)" }}>
+              Pick up right where you left off from your last opened course folders, PDFs, or CBT mocks.
             </p>
           </div>
-          <div className="flex items-center gap-2">
-            {mySentMaterials.length > 0 && (
-              <Link
-                href="/app/materials?filter=mine"
-                className="btn-outline text-xs py-1.5"
-              >
-                My Uploads ({mySentMaterials.length})
+          <Link
+            href="/app/materials"
+            className="font-mono-code text-xs inline-flex items-center gap-1"
+            style={{ color: "var(--sage)" }}
+          >
+            Browse Course Libraries <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
+
+        {recentItems.length === 0 ? (
+          <div
+            className="surface-inset p-6 flex flex-wrap items-center justify-between gap-4"
+            style={{ border: "1px dashed var(--paper-ruled)" }}
+          >
+            <div className="space-y-1 max-w-lg">
+              <div className="font-semibold text-sm">Nothing opened yet today</div>
+              <p className="text-xs leading-relaxed" style={{ color: "var(--ink-muted)" }}>
+                Open a course folder inside the Library (such as <strong>CHM 101</strong> or{" "}
+                <strong>MTH 101</strong>) or start a quick CBT mock — your latest items will stay pinned here.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/app/materials" className="btn-ink text-xs py-2">
+                <FolderOpen className="w-3.5 h-3.5" /> Open Library
               </Link>
-            )}
-            <Link href="/app/materials" className="btn-outline text-xs py-1.5">
-              Open Full Library <ArrowRight className="w-3.5 h-3.5" />
+              <Link href="/app/cbt" className="btn-outline text-xs py-2">
+                <Clock className="w-3.5 h-3.5" /> Start CBT
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {recentItems.map((item, idx) => (
+              <button
+                key={`${item.kind}-${item.id || item.course}-${idx}`}
+                type="button"
+                onClick={() => openRecentItem(item)}
+                className="surface-inset p-4 text-left flex flex-col justify-between gap-3 cursor-pointer hover:border-current transition-colors"
+                style={{ border: "1px solid var(--paper-ruled)" }}
+              >
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <span
+                    className="font-mono-code text-[10px] font-semibold uppercase px-2 py-0.5 rounded-xs"
+                    style={{
+                      backgroundColor:
+                        item.kind === "cbt"
+                          ? "var(--amber-light)"
+                          : "var(--sage-light)",
+                      color: item.kind === "cbt" ? "var(--amber)" : "var(--sage)",
+                    }}
+                  >
+                    {item.kind === "cbt"
+                      ? "CBT"
+                      : item.kind === "course"
+                      ? "Folder"
+                      : item.badge || "PDF"}
+                  </span>
+                  <span
+                    className="font-mono-code text-[10px]"
+                    style={{ color: "var(--ink-muted)" }}
+                  >
+                    {formatRelativeTime(item.openedAt)}
+                  </span>
+                </div>
+
+                <div>
+                  <div className="font-semibold text-sm line-clamp-2">
+                    {item.title}
+                  </div>
+                  <div
+                    className="font-mono-code text-[11px] mt-1"
+                    style={{ color: "var(--ink-muted)" }}
+                  >
+                    {item.course} · {item.level}L
+                  </div>
+                </div>
+
+                <div
+                  className="text-xs font-medium inline-flex items-center gap-1"
+                  style={{ color: "var(--sage)" }}
+                >
+                  {item.kind === "file" ? (
+                    <>
+                      <Eye className="w-3.5 h-3.5" /> Resume Reading
+                    </>
+                  ) : (
+                    <>
+                      Open <ArrowRight className="w-3.5 h-3.5" />
+                    </>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* 2-Column Weekly Streak & Recent Study History */}
+      <div className="grid lg:grid-cols-12 gap-5">
+        {/* Weekly Streak Consistency */}
+        <section
+          id="study-streak"
+          className="surface-card p-6 lg:col-span-5 flex flex-col justify-between gap-5 scroll-mt-20"
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-serif-editorial text-xl font-semibold">
+                Study Streak
+              </h2>
+              <span
+                className="font-mono-code text-xs px-2 py-0.5 rounded-xs"
+                style={{
+                  backgroundColor:
+                    streak.longestStreak > 0
+                      ? "var(--amber-light)"
+                      : "var(--paper-darker)",
+                  color:
+                    streak.longestStreak > 0 ? "var(--amber)" : "var(--ink-muted)",
+                }}
+              >
+                Best: {streak.longestStreak} day{streak.longestStreak !== 1 ? "s" : ""}
+              </span>
+            </div>
+            <p className="text-xs mt-1" style={{ color: "var(--ink-muted)" }}>
+              Every day you read a course PDF, open a study folder, or finish a CBT mock counts toward your streak.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-7 gap-2 text-center">
+            {streak.last7Days.map((day) => (
+              <div key={day.dateKey} className="space-y-1.5">
+                <div
+                  className="aspect-square rounded-xs flex items-center justify-center font-mono-code text-xs font-bold"
+                  style={{
+                    backgroundColor: day.active
+                      ? "var(--sage)"
+                      : "var(--paper-darker)",
+                    color: day.active ? "var(--paper-bright)" : "var(--ink-faint)",
+                    border: day.isToday
+                      ? "2px solid var(--amber)"
+                      : "1px solid var(--paper-ruled)",
+                  }}
+                  title={day.dateKey}
+                >
+                  {day.active ? "✓" : "·"}
+                </div>
+                <div
+                  className="font-mono-code text-[10px]"
+                  style={{
+                    color: day.isToday ? "var(--ink)" : "var(--ink-muted)",
+                    fontWeight: day.isToday ? 700 : 400,
+                  }}
+                >
+                  {day.label}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="surface-inset p-3.5 text-xs" style={{ color: "var(--ink-soft)" }}>
+            {streak.activeToday
+              ? "Great consistency — today is logged on your study streak."
+              : "Tip: Open one past-question PDF or complete a 5-question CBT sprint to light up today."}
+          </div>
+        </section>
+
+        {/* Recent CBT & Exam History */}
+        <section
+          id="study-history"
+          className="surface-card p-6 lg:col-span-7 flex flex-col gap-4 scroll-mt-20"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <History className="w-4 h-4" style={{ color: "var(--sage)" }} />
+              <h2 className="font-serif-editorial text-xl font-semibold">
+                Recent CBT History
+              </h2>
+            </div>
+            <Link
+              href="/app/cbt"
+              className="font-mono-code text-xs"
+              style={{ color: "var(--sage)" }}
+            >
+              Launch CBT →
             </Link>
           </div>
+
+          {sessions.length === 0 ? (
+            <div
+              className="surface-inset p-6 flex-1 flex flex-col items-center justify-center text-center space-y-2.5"
+              style={{ border: "1px dashed var(--paper-ruled)" }}
+            >
+              <Clock className="w-6 h-6" style={{ color: "var(--ink-faint)" }} />
+              <div className="font-semibold text-sm">No CBT sessions recorded yet</div>
+              <p className="text-xs max-w-sm" style={{ color: "var(--ink-muted)" }}>
+                Take a timed mock or self-paced practice test in CHM 101, MTH 101, PHY 101, or GST courses to track your exam readiness here.
+              </p>
+              <Link href="/app/cbt" className="btn-sage text-xs py-1.5 mt-1">
+                Start First Mock Test
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {sessions.slice(0, 5).map((s) => {
+                const pct = Math.round((s.score / Math.max(1, s.total)) * 100);
+                return (
+                  <div
+                    key={s.id}
+                    className="surface-inset p-3.5 flex flex-wrap items-center justify-between gap-3"
+                  >
+                    <div>
+                      <div className="font-semibold text-sm">
+                        {s.course} ({s.level}L)
+                      </div>
+                      <div
+                        className="font-mono-code text-[11px] mt-0.5"
+                        style={{ color: "var(--ink-muted)" }}
+                      >
+                        {new Date(s.createdAt).toLocaleDateString()} ·{" "}
+                        {s.score}/{s.total} correct
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span
+                        className="font-mono-code text-sm font-bold"
+                        style={{
+                          color:
+                            pct >= 70
+                              ? "var(--sage)"
+                              : pct >= 50
+                              ? "var(--amber)"
+                              : "var(--red)",
+                        }}
+                      >
+                        {pct}%
+                      </span>
+                      <Link
+                        href={`/app/cbt?course=${encodeURIComponent(s.course)}`}
+                        className="btn-outline text-[11px] py-1 px-2.5"
+                      >
+                        Retake
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Compact Quick-Access Course Folders (Uncongested — max 4) */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-serif-editorial text-2xl font-semibold">
+              Quick Access Course Folders
+            </h2>
+            <p className="text-xs mt-0.5" style={{ color: "var(--ink-muted)" }}>
+              All PDFs, lecture notes, and past questions are grouped neatly inside their course libraries.
+            </p>
+          </div>
+          <Link href="/app/materials" className="btn-outline text-xs py-1.5">
+            View All {courseMap.size} Course Libraries <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
 
         {loading ? (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="surface-card p-5 h-32 animate-pulse" />
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="surface-card p-5 h-28 animate-pulse" />
             ))}
           </div>
-        ) : materials.length === 0 ? (
+        ) : topCourses.length === 0 ? (
           <div className="surface-card p-7 flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <FileText
-                className="w-7 h-7 shrink-0"
-                style={{ color: activeLevel !== "100" ? "var(--amber)" : "var(--ink-faint)" }}
-              />
+            <div className="flex items-center gap-3">
+              <FileText className="w-6 h-6 shrink-0" style={{ color: "var(--amber)" }} />
               <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-serif-editorial text-lg font-semibold">
-                    {activeLevel !== "100"
-                      ? `${activeLevel} Level Course Packs — Coming Soon`
-                      : `No study files uploaded for ${activeLevel} Level yet`}
-                  </h3>
-                  {activeLevel !== "100" && (
-                    <span
-                      className="font-mono-code text-[10px] font-semibold uppercase px-2 py-0.5 rounded-xs"
-                      style={{
-                        backgroundColor: "var(--amber-light)",
-                        color: "var(--amber)",
-                      }}
-                    >
-                      Coming Soon
-                    </span>
-                  )}
+                <div className="font-serif-editorial text-lg font-semibold">
+                  {activeLevel !== "100"
+                    ? `${activeLevel} Level Course Libraries — Coming Soon`
+                    : "No course folders yet"}
                 </div>
                 <p className="text-xs mt-0.5" style={{ color: "var(--ink-muted)" }}>
                   {activeLevel !== "100"
-                    ? "100 Level First Semester launched first. Upper-level departmental packs are rolling out next — you can already upload PDFs early to help build your level's archive."
-                    : "Upload a compiled past-question PDF or lecture note to populate the library."}
+                    ? "100 Level First Semester is live first. Upper-level departmental packs are rolling out next."
+                    : "Contribute a past-question PDF or lecture note to create your first course folder."}
                 </p>
               </div>
             </div>
             <Link href="/app/contribute" className="btn-ink text-xs">
-              {activeLevel !== "100" ? "Contribute Early" : "Upload First File"}
+              Contribute Early
             </Link>
           </div>
         ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {materials.slice(0, 6).map((m) => {
-              const badge = getMaterialFormatBadge(m);
-              const isMine = Boolean(profile?.clerkId && m.userId === profile.clerkId);
-              return (
-                <div
-                  key={m.id}
-                  className="surface-card p-4 flex flex-col justify-between gap-3.5"
-                >
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-xs"
-                          style={{
-                            backgroundColor: "var(--sage-light)",
-                            color: "var(--sage)",
-                          }}
-                        >
-                          {m.level}L · {badge}
-                        </span>
-                        {isMine && (
-                          <span
-                            className="font-mono-code text-[10px] px-1.5 py-0.5 rounded-xs"
-                            style={{
-                              backgroundColor:
-                                m.status === "pending"
-                                  ? "var(--amber-light)"
-                                  : "var(--paper-darker)",
-                              color:
-                                m.status === "pending"
-                                  ? "var(--amber)"
-                                  : "var(--ink-soft)",
-                            }}
-                          >
-                            {m.status === "pending" ? "Pending" : "Sent by you"}
-                          </span>
-                        )}
-                      </div>
-                      {m.fileSize ? (
-                        <span
-                          className="font-mono-code text-[11px]"
-                          style={{ color: "var(--ink-muted)" }}
-                        >
-                          {formatBytes(m.fileSize)}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div>
-                      <button
-                        type="button"
-                        onClick={() => setPreviewItem(m)}
-                        className="font-semibold text-sm text-left hover:underline line-clamp-2 cursor-pointer"
-                      >
-                        {m.title}
-                      </button>
-                      <div
-                        className="font-mono-code text-xs mt-0.5 truncate"
-                        style={{ color: "var(--ink-muted)" }}
-                      >
-                        {m.course}
-                        {m.code && m.code !== m.course ? ` (${m.code})` : ""} · {m.type}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 pt-2.5" style={{ borderTop: "1px solid var(--paper-ruled)" }}>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewItem(m)}
-                      className="btn-ink text-xs py-1.5 flex-1 cursor-pointer"
-                    >
-                      <Eye className="w-3.5 h-3.5" /> Open File
-                    </button>
-                    <a
-                      href={getMaterialDownloadUrl(m.id)}
-                      className="btn-outline text-xs py-1.5 px-2.5"
-                      title="Download file"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                    </a>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {topCourses.map((c) => (
+              <Link
+                key={`${c.level}-${c.course}`}
+                href={`/app/materials?course=${encodeURIComponent(c.course)}`}
+                className="surface-card p-5 flex flex-col justify-between gap-3 transition-all hover:-translate-y-0.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span
+                    className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-xs"
+                    style={{
+                      backgroundColor: "var(--sage-light)",
+                      color: "var(--sage)",
+                    }}
+                  >
+                    {c.level}L
+                  </span>
+                  <FolderOpen className="w-4 h-4" style={{ color: "var(--ink-muted)" }} />
+                </div>
+                <div>
+                  <div className="font-semibold text-base">{c.course}</div>
+                  <div
+                    className="text-xs line-clamp-1 mt-0.5"
+                    style={{ color: "var(--ink-muted)" }}
+                  >
+                    {getCourseSubtitle(c.course)}
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* Browse by Course (Questions + Uploaded Files) */}
-      <section id="browse-courses" className="scroll-mt-20">
-        <div className="flex items-center justify-between mb-4">
-          <div>
-            <h2 className="font-serif-editorial text-2xl font-semibold">
-              Browse by Course
-            </h2>
-            <p className="text-sm" style={{ color: "var(--ink-muted)" }}>
-              Select a course to view its uploaded study files and past questions.
-            </p>
-          </div>
-        </div>
-
-        {loading ? (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {[1, 2, 3].map((i) => (
-              <div key={i} className="surface-card p-5 h-32 animate-pulse" />
+                <div
+                  className="font-mono-code text-[11px] pt-2"
+                  style={{
+                    borderTop: "1px solid var(--paper-ruled)",
+                    color: "var(--sage)",
+                  }}
+                >
+                  {c.files} File{c.files !== 1 ? "s" : ""} · {c.questions} CBT Q
+                  {c.questions !== 1 ? "s" : ""} →
+                </div>
+              </Link>
             ))}
           </div>
-        ) : courses.length === 0 ? (
-          <div className="surface-card p-8 text-center">
-            <BookOpen
-              className="w-8 h-8 mx-auto mb-3"
-              style={{ color: activeLevel !== "100" ? "var(--amber)" : "var(--ink-faint)" }}
-            />
-            <h3 className="font-serif-editorial text-lg font-semibold mb-1">
-              {activeLevel !== "100"
-                ? `${activeLevel} Level Subject Archive Coming Soon`
-                : `No ${activeLevel} Level courses indexed yet`}
-            </h3>
-            <p className="text-sm mb-4 max-w-lg mx-auto" style={{ color: "var(--ink-muted)" }}>
-              {activeLevel !== "100"
-                ? "We are kicking off with 100 Level First Semester and rolling out 200L–500L departmental archives next. Have past questions or PDFs for your courses? Share them early below."
-                : "Contribute past questions or course PDFs to start building your level's archive."}
-            </p>
-            <Link href="/app/contribute" className="btn-ink">
-              Contribute First Item
-            </Link>
-          </div>
-        ) : (
-          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {courses.map((c) => {
-              const defaultTab =
-                c.questionCount === 0 && c.materialCount > 0 ? "files" : "all";
-              return (
-                <Link
-                  key={`${c.level}-${c.course}`}
-                  href={`/app/questions/${c.level}?course=${encodeURIComponent(
-                    c.course
-                  )}&tab=${defaultTab}`}
-                  className="surface-card p-5 hover:border-current transition-colors flex flex-col justify-between gap-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="font-mono-code text-xs px-2 py-0.5 rounded-xs font-semibold"
-                      style={{
-                        backgroundColor: "var(--sage-light)",
-                        color: "var(--sage)",
-                      }}
-                    >
-                      {c.level}L
-                    </span>
-                    <span
-                      className="font-mono-code text-xs"
-                      style={{ color: "var(--ink-muted)" }}
-                    >
-                      {c.materialCount} File{c.materialCount !== 1 ? "s" : ""} ·{" "}
-                      {c.questionCount} PQ{c.questionCount !== 1 ? "s" : ""}
-                    </span>
-                  </div>
-                  <div>
-                    <div className="font-semibold text-base">{c.course}</div>
-                    {c.code && c.code !== c.course && (
-                      <div
-                        className="font-mono-code text-xs mt-0.5"
-                        style={{ color: "var(--ink-muted)" }}
-                      >
-                        {c.code}
-                      </div>
-                    )}
-                  </div>
-                  <div
-                    className="text-xs font-medium inline-flex items-center gap-1"
-                    style={{ color: "var(--sage)" }}
-                  >
-                    Open Course Library <ArrowRight className="w-3.5 h-3.5" />
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
         )}
       </section>
-
-      {/* Recent Quiz History */}
-      {sessions.length > 0 && (
-        <section id="recent-cbt" className="surface-card p-6 scroll-mt-20">
-          <div className="flex items-center justify-between gap-3 mb-4">
-            <h2 className="font-serif-editorial text-xl font-semibold">
-              Recent CBT Attempts
-            </h2>
-            <Link
-              href="/app/cbt"
-              className="text-xs font-mono-code"
-              style={{ color: "var(--sage)" }}
-            >
-              Start new CBT →
-            </Link>
-          </div>
-          <div className="space-y-2.5">
-            {sessions.slice(0, 5).map((s) => {
-              const pct = Math.round((s.score / Math.max(1, s.total)) * 100);
-              return (
-                <div
-                  key={s.id}
-                  className="surface-inset p-3.5 flex items-center justify-between gap-4"
-                >
-                  <div>
-                    <div className="font-semibold text-sm">
-                      {s.course} ({s.level}L)
-                    </div>
-                    <div className="text-xs" style={{ color: "var(--ink-muted)" }}>
-                      {new Date(s.createdAt).toLocaleDateString()}
-                    </div>
-                  </div>
-                  <div className="text-right font-mono-code">
-                    <div
-                      className="text-sm font-bold"
-                      style={{
-                        color:
-                          pct >= 70
-                            ? "var(--sage)"
-                            : pct >= 50
-                            ? "var(--amber)"
-                            : "var(--red)",
-                      }}
-                    >
-                      {pct}%
-                    </div>
-                    <div className="text-xs" style={{ color: "var(--ink-muted)" }}>
-                      {s.score}/{s.total}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
 
       <MaterialPreviewModal
         material={previewItem}

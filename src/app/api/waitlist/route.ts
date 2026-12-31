@@ -21,8 +21,8 @@ const registerSchema = z.object({
 });
 
 const patchWaitlistSchema = z.object({
-  id: z.number().int().positive(),
-  action: z.enum(["resend_email"]),
+  id: z.number().int().positive().optional(),
+  action: z.enum(["resend_email", "resend_all_unverified"]),
 });
 
 export async function GET() {
@@ -172,6 +172,45 @@ export async function PATCH(req: NextRequest) {
   }
 
   const db = getDb();
+
+  if (parsed.data.action === "resend_all_unverified") {
+    const unverified = await db
+      .select()
+      .from(waitlistRegistrations)
+      .where(eq(waitlistRegistrations.emailVerified, false));
+
+    if (unverified.length === 0) {
+      return NextResponse.json({ ok: true, count: 0, message: "All pre-registered scholars are already verified." });
+    }
+
+    let sentCount = 0;
+    let failedCount = 0;
+    for (const row of unverified) {
+      const res = await sendPrelaunchConfirmationEmail({
+        to: row.email,
+        fullName: row.fullName,
+        level: row.level,
+        department: row.department,
+        confirmToken: row.confirmToken,
+        origin: req.nextUrl.origin,
+      });
+      if (res.sent) sentCount += 1;
+      else failedCount += 1;
+    }
+
+    return NextResponse.json({
+      ok: true,
+      kind: "bulk_confirmation",
+      sentCount,
+      failedCount,
+      total: unverified.length,
+    });
+  }
+
+  if (!parsed.data.id) {
+    return NextResponse.json({ error: "Registration ID is required." }, { status: 400 });
+  }
+
   const rows = await db
     .select()
     .from(waitlistRegistrations)

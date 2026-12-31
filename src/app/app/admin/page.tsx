@@ -126,6 +126,7 @@ export default function AdminPage() {
     "all" | "verified" | "pending" | "launched"
   >("all");
   const [resendingId, setResendingId] = useState<number | null>(null);
+  const [resendingAllUnverified, setResendingAllUnverified] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
@@ -777,13 +778,48 @@ export default function AdminPage() {
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={handleExportWaitlistCsv}
-              className="btn-outline text-xs"
-            >
-              <Download className="w-3.5 h-3.5" /> Export CSV ({filteredWaitlist.length})
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {unverifiedCount > 0 && (
+                <button
+                  type="button"
+                  disabled={resendingAllUnverified}
+                  onClick={async () => {
+                    setResendingAllUnverified(true);
+                    try {
+                      const res = await fetch("/api/waitlist", {
+                        method: "PATCH",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "resend_all_unverified" }),
+                      });
+                      const j = await res.json().catch(() => ({}));
+                      if (res.ok) {
+                        showToast(
+                          "success",
+                          `Sent confirmation reminders to ${j.sentCount ?? 0} unverified scholar${j.sentCount === 1 ? "" : "s"}.`
+                        );
+                      } else {
+                        showToast("error", j.error || "Could not resend confirmation emails.");
+                      }
+                    } finally {
+                      setResendingAllUnverified(false);
+                    }
+                  }}
+                  className="btn-sage text-xs"
+                >
+                  {resendingAllUnverified
+                    ? "Sending reminders…"
+                    : `Resend to All Unverified (${unverifiedCount})`}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={handleExportWaitlistCsv}
+                className="btn-outline text-xs"
+              >
+                <Download className="w-3.5 h-3.5" /> Export CSV ({filteredWaitlist.length})
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">

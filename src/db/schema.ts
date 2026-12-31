@@ -31,6 +31,20 @@ export const profiles = pgTable("profiles", {
   hasPassword: boolean("has_password").notNull().default(false),
   onboarded: boolean("onboarded").notNull().default(false),
   welcomeEmailSent: boolean("welcome_email_sent").notNull().default(false),
+  studyActivity: jsonb("study_activity")
+    .$type<{
+      activeDates: string[];
+      recentItems: Array<{
+        kind: "file" | "course" | "cbt";
+        id?: number;
+        title: string;
+        course: string;
+        level: string;
+        badge?: string;
+        openedAt: string;
+      }>;
+    }>()
+    .default({ activeDates: [], recentItems: [] }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
