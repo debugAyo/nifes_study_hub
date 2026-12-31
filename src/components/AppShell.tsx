@@ -461,6 +461,44 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const handleSkipOnboarding = async () => {
+    setSavingOnboarding(true);
+    // Optimistically close right away so the user is never blocked
+    const nextLocal = profile ? { ...profile, onboarded: true } : null;
+    if (nextLocal) {
+      setProfile(nextLocal);
+      if (userId && typeof window !== "undefined") {
+        try {
+          window.sessionStorage.setItem(getProfileCacheKey(userId), JSON.stringify(nextLocal));
+        } catch {
+          // ignore
+        }
+      }
+    }
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ onboarded: true }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok && json.profile) {
+        setProfile(json.profile);
+        if (userId && typeof window !== "undefined") {
+          window.sessionStorage.setItem(
+            getProfileCacheKey(userId),
+            JSON.stringify(json.profile)
+          );
+        }
+      }
+      showToast("success", `Welcome to NIFES Study Hub, ${displayFirstName}. You can update your profile anytime.`);
+    } catch {
+      // Already dismissed locally
+    } finally {
+      setSavingOnboarding(false);
+    }
+  };
+
   const navLinkClass = (href: string) => {
     const active = pathname === href;
     return {
@@ -475,9 +513,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   };
 
-  const needsLevelOnboarding = Boolean(
-    profile && (!profile.onboarded || (!profile.levelLocked && !isAdmin))
-  );
+  const needsLevelOnboarding = Boolean(profile && !profile.onboarded);
 
   const displayFullName =
     profile?.fullName ||
@@ -1102,24 +1138,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {needsLevelOnboarding && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto">
             <div className="surface-card anim-fade-up max-w-lg w-full p-6 md:p-7 shadow-2xl space-y-5 my-6">
-              <div>
-                <div
-                  className="font-mono-code text-[11px] uppercase tracking-widest mb-1.5 flex items-center gap-2"
-                  style={{ color: "var(--sage)" }}
-                >
-                  <span
-                    className="w-1.5 h-1.5 rounded-full anim-pulse-dot"
-                    style={{ backgroundColor: "var(--sage)" }}
-                  />
-                  Welcome Center · NIFES Study Hub
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <div
+                    className="font-mono-code text-[11px] uppercase tracking-widest mb-1.5 flex items-center gap-2"
+                    style={{ color: "var(--sage)" }}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full anim-pulse-dot"
+                      style={{ backgroundColor: "var(--sage)" }}
+                    />
+                    Welcome Center · NIFES Study Hub
+                  </div>
+                  <h2 className="font-serif-editorial text-2xl md:text-3xl font-semibold">
+                    Welcome, {displayFirstName}.
+                  </h2>
+                  <p className="text-sm mt-1.5 leading-relaxed" style={{ color: "var(--ink-soft)" }}>
+                    Welcome to NIFES Study Hub. 100 Level First Semester PDFs and CBT mocks are live now — pick your
+                    level below to personalize your workspace, or skip for now and explore straight away.
+                  </p>
                 </div>
-                <h2 className="font-serif-editorial text-2xl md:text-3xl font-semibold">
-                  Welcome, {displayFirstName}.
-                </h2>
-                <p className="text-sm mt-1.5 leading-relaxed" style={{ color: "var(--ink-soft)" }}>
-                  Let&apos;s tailor your study workspace in 15 seconds. Everything — past questions, CBT mocks, and
-                  course files — adapts to your academic level.
-                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleSkipOnboarding()}
+                  disabled={savingOnboarding}
+                  className="p-1.5 rounded-xs cursor-pointer shrink-0 opacity-70 hover:opacity-100"
+                  style={{ color: "var(--ink-muted)" }}
+                  aria-label="Skip welcome screen"
+                  title="Skip for now"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
               <div className="grid grid-cols-3 gap-2.5 text-left">
@@ -1202,9 +1251,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </div>
                 </div>
 
-                <button type="submit" disabled={savingOnboarding} className="btn-ink w-full justify-center py-2.5">
-                  {savingOnboarding ? "Preparing Workspace…" : `Enter My ${onboardingLevel}L Study Hub`}
-                </button>
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <button
+                    type="submit"
+                    disabled={savingOnboarding}
+                    className="btn-ink flex-1 justify-center py-2.5"
+                  >
+                    {savingOnboarding ? "Preparing Workspace…" : `Enter My ${onboardingLevel}L Study Hub`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingOnboarding}
+                    onClick={() => void handleSkipOnboarding()}
+                    className="btn-outline justify-center py-2.5 sm:px-5"
+                  >
+                    Skip for now
+                  </button>
+                </div>
               </form>
             </div>
           </div>
