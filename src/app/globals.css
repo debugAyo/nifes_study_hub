@@ -126,11 +126,13 @@
 }
 
 .font-serif-editorial {
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--font-serif), var(--font-sans), system-ui, sans-serif;
+  letter-spacing: -0.025em;
 }
 
 .font-mono-code {
-  font-family: var(--font-mono), monospace;
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
 }
 
 .surface-card {
