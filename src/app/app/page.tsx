@@ -231,8 +231,8 @@ export default function DashboardPage() {
           </p>
         </div>
 
-        <div className="hidden lg:flex items-center justify-center px-6 pt-1 pb-5">
-          <StudyCube size={104} />
+        <div className="flex items-center justify-center px-6 pt-2 pb-6">
+          <StudyCube size={96} />
         </div>
 
         <div className="flex flex-wrap gap-2">
