@@ -89,6 +89,8 @@ interface WaitlistRow {
   emailVerified: boolean;
   welcomeEmailSent: boolean;
   launchEmailSent: boolean;
+  hasSignedIn?: boolean;
+  signedInAt?: string | null;
   createdAt: string;
 }
 
@@ -123,7 +125,7 @@ export default function AdminPage() {
   const [waitlistQuery, setWaitlistQuery] = useState("");
   const [waitlistLevel, setWaitlistLevel] = useState("all");
   const [waitlistStatus, setWaitlistStatus] = useState<
-    "all" | "verified" | "pending" | "launched"
+    "all" | "verified" | "pending" | "launched" | "signed_in" | "not_signed_in"
   >("all");
   const [resendingId, setResendingId] = useState<number | null>(null);
   const [resendingAllUnverified, setResendingAllUnverified] = useState(false);
@@ -201,6 +203,11 @@ export default function AdminPage() {
     () => waitlist.filter((w) => w.launchEmailSent).length,
     [waitlist]
   );
+  const signedInFromWaitlistCount = useMemo(
+    () => waitlist.filter((w) => w.hasSignedIn).length,
+    [waitlist]
+  );
+  const notSignedInCount = waitlist.length - signedInFromWaitlistCount;
   const totalPendingMod = pQuestions.length + pMaterials.length + pLevelReqs.length;
   const adminUsersCount = useMemo(
     () => users.filter((u) => u.role === "admin" || u.role === "superuser").length,
@@ -213,6 +220,9 @@ export default function AdminPage() {
       if (waitlistLevel !== "all" && w.level !== waitlistLevel) return false;
       if (waitlistStatus === "verified" && !w.emailVerified) return false;
       if (waitlistStatus === "pending" && w.emailVerified) return false;
+      if (waitlistStatus === "launched" && !w.launchEmailSent) return false;
+      if (waitlistStatus === "signed_in" && !w.hasSignedIn) return false;
+      if (waitlistStatus === "not_signed_in" && w.hasSignedIn) return false;
       if (waitlistStatus === "launched" && !w.launchEmailSent) return false;
       if (!q) return true;
       return (
@@ -776,6 +786,20 @@ export default function AdminPage() {
               >
                 Launch Sent ({sentLaunchCount})
               </button>
+              <button
+                type="button"
+                onClick={() => setWaitlistStatus("signed_in")}
+                {...pillClass(waitlistStatus === "signed_in")}
+              >
+                Signed In ({signedInFromWaitlistCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setWaitlistStatus("not_signed_in")}
+                {...pillClass(waitlistStatus === "not_signed_in")}
+              >
+                Not Signed In ({notSignedInCount})
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -919,6 +943,17 @@ export default function AdminPage() {
                               Launched
                             </span>
                           )}
+                          <span
+                            className="font-mono-code text-[10px] font-semibold px-1.5 py-0.5 rounded-xs"
+                            style={{
+                              backgroundColor: w.hasSignedIn
+                                ? "var(--sage-light)"
+                                : "var(--paper-darker)",
+                              color: w.hasSignedIn ? "var(--sage)" : "var(--ink-muted)",
+                            }}
+                          >
+                            {w.hasSignedIn ? "Account Active" : "Not Signed In"}
+                          </span>
                         </div>
                       </td>
                       <td

@@ -25,15 +25,21 @@ import { uploadToR2 } from "@/lib/r2";
 const USERNAME_REGEX = /^[a-zA-Z0-9_.-]{3,24}$/;
 
 const patchSchema = z.object({
-  fullName: z.string().min(1).max(120).optional(),
+  fullName: z.string().trim().min(1, "Full name cannot be empty.").max(120).optional(),
   username: z
     .string()
-    .trim()
+    .transform((v) =>
+      v
+        .trim()
+        .replace(/^@+/, "")
+        .replace(/\s+/g, "_")
+        .toLowerCase()
+    )
     .refine((v) => v === "" || USERNAME_REGEX.test(v), {
-      message: "Username must be 3–24 characters (letters, numbers, _, ., -).",
+      message: "Username must be 3–24 characters using only letters, numbers, _, ., or - (or leave it blank).",
     })
     .optional(),
-  department: z.string().max(120).optional(),
+  department: z.string().trim().max(120).optional(),
   level: z.enum(VALID_LEVELS).optional(),
   avatarUrl: z.string().max(2048).nullable().optional(),
   onboarded: z.boolean().optional(),
@@ -93,8 +99,9 @@ export async function PATCH(req: NextRequest) {
   const body = await req.json().catch(() => null);
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
+    const firstIssue = parsed.error.issues[0]?.message || "Please check your profile details and try again.";
     return NextResponse.json(
-      { error: "Invalid profile payload", details: parsed.error.flatten() },
+      { error: firstIssue, details: parsed.error.flatten() },
       { status: 400 }
     );
   }

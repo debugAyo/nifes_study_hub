@@ -3,7 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { ensureSchemaColumns } from "@/db/ensure-schema";
-import { VALID_LEVELS, waitlistRegistrations } from "@/db/schema";
+import { VALID_LEVELS, profiles, waitlistRegistrations } from "@/db/schema";
 import { isAdminRole, isSuperuserRole, requireProfile } from "@/lib/auth";
 import {
   getWhatsAppGroupUrl,
@@ -33,25 +33,63 @@ export async function GET() {
   }
 
   const db = getDb();
-  const rows = await db
-    .select({
-      id: waitlistRegistrations.id,
-      fullName: waitlistRegistrations.fullName,
-      email: waitlistRegistrations.email,
-      level: waitlistRegistrations.level,
-      department: waitlistRegistrations.department,
-      whatsappPhone: waitlistRegistrations.whatsappPhone,
-      emailVerified: waitlistRegistrations.emailVerified,
-      welcomeEmailSent: waitlistRegistrations.welcomeEmailSent,
-      launchEmailSent: waitlistRegistrations.launchEmailSent,
-      launchEmailSentAt: waitlistRegistrations.launchEmailSentAt,
-      verifiedAt: waitlistRegistrations.verifiedAt,
-      createdAt: waitlistRegistrations.createdAt,
-    })
-    .from(waitlistRegistrations)
-    .orderBy(desc(waitlistRegistrations.createdAt));
+  const [rows, profileRows] = await Promise.all([
+    db
+      .select({
+        id: waitlistRegistrations.id,
+        fullName: waitlistRegistrations.fullName,
+        email: waitlistRegistrations.email,
+        level: waitlistRegistrations.level,
+        department: waitlistRegistrations.department,
+        whatsappPhone: waitlistRegistrations.whatsappPhone,
+        emailVerified: waitlistRegistrations.emailVerified,
+        welcomeEmailSent: waitlistRegistrations.welcomeEmailSent,
+        launchEmailSent: waitlistRegistrations.launchEmailSent,
+        launchEmailSentAt: waitlistRegistrations.launchEmailSentAt,
+        verifiedAt: waitlistRegistrations.verifiedAt,
+        createdAt: waitlistRegistrations.createdAt,
+      })
+      .from(waitlistRegistrations)
+      .orderBy(desc(waitlistRegistrations.createdAt)),
+    db
+      .select({
+        email: profiles.email,
+        createdAt: profiles.createdAt,
+      })
+      .from(profiles),
+  ]);
 
-  return NextResponse.json({ data: rows });
+  const signedInMap = new Map<string, Date>();
+  for (const p of profileRows) {
+    if (p.email) signedInMap.set(p.email.trim().toLowerCase(), p.createdAt);
+  }
+
+  let convertedCount = 0;
+  const enriched = rows.map((row) => {
+    const signedAt = signedInMap.get(row.email.trim().toLowerCase()) || null;
+    const hasSignedIn = Boolean(signedAt);
+    if (hasSignedIn) convertedCount += 1;
+    return {
+      ...row,
+      hasSignedIn,
+      signedInAt: signedAt ? signedAt.toISOString() : null,
+    };
+  });
+
+  const verifiedCount = enriched.filter((r) => r.emailVerified).length;
+  const launchSentCount = enriched.filter((r) => r.launchEmailSent).length;
+
+  return NextResponse.json({
+    data: enriched,
+    stats: {
+      total: enriched.length,
+      verified: verifiedCount,
+      unverified: enriched.length - verifiedCount,
+      launchSent: launchSentCount,
+      convertedCount,
+      totalProfiles: profileRows.length,
+    },
+  });
 }
 
 export async function POST(req: NextRequest) {

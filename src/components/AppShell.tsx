@@ -431,7 +431,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         onboarded: true,
       };
       if (onboardingUsername.trim()) {
-        payload.username = onboardingUsername.trim().toLowerCase();
+        const cleanedUsername = onboardingUsername
+          .trim()
+          .replace(/^@+/, "")
+          .replace(/\s+/g, "_")
+          .toLowerCase();
+        if (cleanedUsername.length > 0 && cleanedUsername.length < 3) {
+          showToast("error", "Username must be at least 3 characters (or leave it blank).");
+          setSavingOnboarding(false);
+          return;
+        }
+        payload.username = cleanedUsername;
       }
       const res = await fetch("/api/profile", {
         method: "PATCH",
@@ -1246,8 +1256,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       placeholder="e.g. scholar_ayo"
                       className="field-input font-mono-code text-sm"
                       value={onboardingUsername}
-                      onChange={(e) => setOnboardingUsername(e.target.value)}
+                      onChange={(e) =>
+                        setOnboardingUsername(
+                          e.target.value.replace(/^@+/, "").replace(/\s+/g, "_").replace(/[^a-zA-Z0-9_.-]/g, "")
+                        )
+                      }
                     />
+                    <div className="text-[11px] mt-1" style={{ color: "var(--ink-muted)" }}>
+                      3–24 letters, numbers, _, ., or - (leave blank to skip).
+                    </div>
                   </div>
                 </div>
 

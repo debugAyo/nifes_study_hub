@@ -211,6 +211,7 @@ function CBTPageContent() {
 
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [showCalc, setShowCalc] = useState(false);
+  const [showMobileNav, setShowMobileNav] = useState(false);
   const [reviewFilter, setReviewFilter] = useState<"all" | "correct" | "missed" | "flagged">("all");
   const [revealed, setRevealed] = useState(false);
   const [resumableState, setResumableState] = useState<SavedExamState | null>(null);
@@ -733,69 +734,79 @@ function CBTPageContent() {
     const progressPct = Math.round((answeredCount / Math.max(1, quizQs.length)) * 100);
 
     return (
-      <div className="space-y-5">
-        {/* Top Cockpit Bar */}
-        <div className="surface-card p-4 flex flex-wrap items-center justify-between gap-3 sticky top-16 z-20">
-          <div className="flex items-center gap-3">
+      <div className="space-y-3 md:space-y-5 pb-20 lg:pb-0">
+        {/* Compact Single-Row Top Cockpit Bar */}
+        <div
+          className="surface-card px-3 py-2.5 md:p-4 flex items-center justify-between gap-2 sticky top-14 z-20"
+          style={{ backgroundColor: "var(--paper-bright)" }}
+        >
+          <div className="flex items-center gap-2 min-w-0">
             <span
-              className="font-mono-code text-xs font-semibold px-2.5 py-1 rounded-xs"
+              className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-xs shrink-0"
               style={{ backgroundColor: "var(--sage-light)", color: "var(--sage)" }}
             >
-              {q.level}L · {q.course}
+              {q.course}
             </span>
-            <span className="font-mono-code text-xs" style={{ color: "var(--ink-muted)" }}>
-              Q{idx + 1} / {quizQs.length} · {progressPct}% answered
+            <span
+              className="font-mono-code text-[11px] shrink-0"
+              style={{ color: "var(--ink-muted)" }}
+            >
+              {idx + 1}/{quizQs.length}
             </span>
           </div>
 
           {mode === "exam" && durationMins > 0 && (
             <div
-              className="font-mono-code text-sm font-bold px-3 py-1 rounded-xs inline-flex items-center gap-1.5"
+              className="font-mono-code text-xs md:text-sm font-bold px-2.5 py-1 rounded-xs inline-flex items-center gap-1 shrink-0"
               style={{
                 backgroundColor: timeLeft <= 60 ? "var(--red-light)" : "var(--paper)",
                 color: timeLeft <= 60 ? "var(--red)" : "var(--ink)",
                 border: `1px solid ${timeLeft <= 60 ? "var(--red)" : "var(--paper-ruled)"}`,
               }}
             >
-              <Clock className="w-4 h-4" /> {formatTime(timeLeft)}
+              <Clock className="w-3.5 h-3.5" /> {formatTime(timeLeft)}
             </div>
           )}
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setShowCalc((c) => !c)}
-              className="btn-outline text-xs py-1.5"
+              className="btn-outline text-xs py-1 px-2"
               title="Open Quick Calculator"
+              aria-label="Calculator"
             >
-              <Calculator className="w-3.5 h-3.5" /> Calc
+              <Calculator className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Calc</span>
             </button>
             <button
               type="button"
               onClick={() => setFlagged((prev) => prev.map((v, i) => (i === idx ? !v : v)))}
-              className="btn-outline text-xs py-1.5"
+              className="btn-outline text-xs py-1 px-2"
               style={
                 flagged[idx]
                   ? { borderColor: "var(--amber)", color: "var(--amber)", backgroundColor: "var(--amber-light)" }
                   : undefined
               }
+              aria-label="Flag question"
             >
-              <Flag className="w-3.5 h-3.5" /> {flagged[idx] ? "Flagged" : "Flag"}
+              <Flag className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{flagged[idx] ? "Flagged" : "Flag"}</span>
             </button>
             <button
               type="button"
               onClick={() => setShowSubmitModal(true)}
-              className="btn-sage text-xs py-1.5"
+              className="btn-sage text-xs py-1 px-2.5"
             >
               Submit
             </button>
           </div>
         </div>
 
-        {/* 2-Column Exam Grid */}
-        <div className="grid lg:grid-cols-12 gap-5 items-start">
+        {/* 2-Column Exam Grid (Single focused card on mobile) */}
+        <div className="grid lg:grid-cols-12 gap-4 md:gap-5 items-start">
           {/* Question Card */}
-          <div className="surface-card p-6 space-y-5 lg:col-span-8">
+          <div className="surface-card p-4 md:p-6 space-y-3.5 md:space-y-5 lg:col-span-8">
             <div
               className="w-full h-1.5 rounded-xs overflow-hidden"
               style={{ backgroundColor: "var(--paper-darker)" }}
@@ -806,10 +817,12 @@ function CBTPageContent() {
               />
             </div>
 
-            <p className="text-base md:text-lg leading-relaxed font-medium">{q.question}</p>
+            <p className="text-[15px] md:text-lg leading-snug md:leading-relaxed font-medium">
+              {q.question}
+            </p>
 
             {parsed && (
-              <div className="space-y-2.5">
+              <div className="space-y-2 md:space-y-2.5">
                 {(["A", "B", "C", "D"] as const).map((letter) => {
                   const selected = answers[idx] === letter;
                   const showLiveFeedback = mode === "practice" && revealed;
@@ -832,7 +845,7 @@ function CBTPageContent() {
                       onClick={() =>
                         setAnswers((prev) => prev.map((v, i) => (i === idx ? letter : v)))
                       }
-                      className="w-full p-3.5 rounded-xs text-left text-sm flex items-center gap-3 cursor-pointer transition-colors"
+                      className="w-full p-2.5 md:p-3.5 rounded-xs text-left text-sm flex items-center gap-2.5 md:gap-3 cursor-pointer transition-colors"
                       style={{
                         backgroundColor: bg,
                         border: `1.5px solid ${border}`,
@@ -847,7 +860,7 @@ function CBTPageContent() {
                       >
                         {letter}
                       </span>
-                      <span className="flex-1">{parsed.options[letter]}</span>
+                      <span className="flex-1 leading-snug">{parsed.options[letter]}</span>
                     </button>
                   );
                 })}
@@ -855,23 +868,23 @@ function CBTPageContent() {
             )}
 
             {mode === "practice" && (
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <button
                   type="button"
                   onClick={() => setRevealed((r) => !r)}
-                  className="btn-outline text-xs"
+                  className="btn-outline text-xs py-1.5"
                 >
                   {revealed ? "Hide Solution" : "Check Answer & Solution"}
                 </button>
                 {revealed && parsed && (
                   <div
-                    className="p-4 rounded-xs text-sm space-y-1"
+                    className="p-3 rounded-xs text-sm space-y-1"
                     style={{
                       backgroundColor: "var(--paper)",
                       borderLeft: "3px solid var(--sage)",
                     }}
                   >
-                    <div className="font-semibold" style={{ color: "var(--sage)" }}>
+                    <div className="font-semibold text-xs" style={{ color: "var(--sage)" }}>
                       Correct Answer: Option {parsed.correct}
                     </div>
                     {parsed.explanation && (
@@ -884,8 +897,9 @@ function CBTPageContent() {
               </div>
             )}
 
+            {/* Desktop Prev / Next */}
             <div
-              className="flex items-center justify-between pt-4"
+              className="hidden lg:flex items-center justify-between pt-4"
               style={{ borderTop: "1px solid var(--paper-ruled)" }}
             >
               <button
@@ -917,8 +931,8 @@ function CBTPageContent() {
             </div>
           </div>
 
-          {/* Right Question Navigator Palette */}
-          <div className="surface-card p-5 space-y-4 lg:col-span-4 lg:sticky lg:top-36">
+          {/* Desktop Question Navigator Palette */}
+          <div className="hidden lg:block surface-card p-5 space-y-4 lg:col-span-4 lg:sticky lg:top-32">
             <div className="font-mono-code text-xs uppercase tracking-wider" style={{ color: "var(--ink-muted)" }}>
               Question Navigator
             </div>
@@ -971,6 +985,117 @@ function CBTPageContent() {
         </div>
 
         <QuickCalcDrawer open={showCalc} onClose={() => setShowCalc(false)} />
+
+        {/* Mobile Sticky Exam Action Bar (Prev / Navigator / Next) */}
+        <div
+          className="lg:hidden fixed bottom-14 inset-x-0 z-30 px-3 py-2 flex items-center justify-between gap-2"
+          style={{
+            backgroundColor: "var(--paper-bright)",
+            borderTop: "1px solid var(--paper-ruled)",
+          }}
+        >
+          <button
+            type="button"
+            disabled={idx === 0}
+            onClick={() => {
+              setIdx((i) => i - 1);
+              setRevealed(false);
+            }}
+            className="btn-outline text-xs py-2 px-3 flex-1 justify-center"
+          >
+            <ChevronLeft className="w-4 h-4" /> Prev
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowMobileNav((v) => !v)}
+            className="btn-outline text-xs py-2 px-3 font-mono-code"
+          >
+            {answeredCount}/{quizQs.length}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (idx < quizQs.length - 1) {
+                setIdx((i) => i + 1);
+                setRevealed(false);
+              } else {
+                setShowSubmitModal(true);
+              }
+            }}
+            className="btn-ink text-xs py-2 px-3 flex-1 justify-center"
+          >
+            {idx === quizQs.length - 1 ? "Submit" : "Next"}
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Mobile Question Navigator Drawer */}
+        {showMobileNav && (
+          <div
+            className="lg:hidden fixed inset-0 z-50 bg-black/50 flex items-end"
+            onClick={() => setShowMobileNav(false)}
+          >
+            <div
+              className="surface-card w-full p-5 rounded-t-md space-y-4 max-h-[65vh] overflow-y-auto"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-mono-code text-xs font-semibold uppercase tracking-wider">
+                  Jump to Question ({answeredCount}/{quizQs.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowMobileNav(false)}
+                  className="btn-outline text-xs py-1 px-2"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {quizQs.map((_, i) => {
+                  const isCurr = i === idx;
+                  const isAns = Boolean(answers[i]);
+                  const isFlg = flagged[i];
+                  return (
+                    <button
+                      key={`mob-${i}`}
+                      type="button"
+                      onClick={() => {
+                        setIdx(i);
+                        setRevealed(false);
+                        setShowMobileNav(false);
+                      }}
+                      className="w-10 h-10 rounded-xs font-mono-code text-xs font-semibold cursor-pointer"
+                      style={{
+                        backgroundColor: isCurr
+                          ? "var(--ink)"
+                          : isFlg
+                          ? "var(--amber-light)"
+                          : isAns
+                          ? "var(--sage-light)"
+                          : "var(--paper)",
+                        color: isCurr
+                          ? "var(--paper)"
+                          : isFlg
+                          ? "var(--amber)"
+                          : isAns
+                          ? "var(--sage)"
+                          : "var(--ink)",
+                        border: `1px solid ${
+                          isFlg ? "var(--amber)" : isAns ? "var(--sage)" : "var(--paper-ruled)"
+                        }`,
+                      }}
+                    >
+                      {i + 1}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
 
         {showSubmitModal && (
           <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">

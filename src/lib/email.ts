@@ -306,7 +306,12 @@ export interface LaunchRecipient {
 
 export function buildLaunchEmailPayload(recipient: LaunchRecipient) {
   const appUrl = getAppBaseUrl();
-  const signUpUrl = `${appUrl}/sign-up`;
+  const params = new URLSearchParams({
+    email: recipient.email,
+    name: recipient.fullName,
+    from: "launch",
+  });
+  const signUpUrl = `${appUrl}/sign-up?${params.toString()}`;
   const rawFirst = firstNameOf(recipient.fullName);
   const firstName = escapeHtml(rawFirst);
   const safeLevel = escapeHtml(recipient.level || "100");
