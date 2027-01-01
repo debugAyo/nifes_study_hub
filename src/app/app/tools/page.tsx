@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { TiltCard } from "@/components/motion/TiltCard";
 import {
   ArrowRight,
   BarChart3,
@@ -218,16 +219,21 @@ export default function AcademicToolsHubPage() {
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filtered.map((tool) => {
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4" key={`${category}-${query}`}>
+          {filtered.map((tool, idx) => {
             const Icon = tool.icon;
             const isNew = tool.badge === "New";
             const isUpgraded = tool.badge === "Upgraded";
             return (
-              <Link
+              <div
                 key={tool.href}
+                className="anim-fade-up"
+                style={{ animationDelay: `${Math.min(idx, 8) * 55}ms` }}
+              >
+              <TiltCard className="surface-card h-full">
+              <Link
                 href={tool.href}
-                className="surface-card p-5 flex flex-col justify-between gap-4 hover-lift group"
+                className="p-5 h-full flex flex-col justify-between gap-4 group"
               >
                 <div className="space-y-3">
                   <div className="flex items-start justify-between gap-3">
@@ -302,6 +308,8 @@ export default function AcademicToolsHubPage() {
                   </span>
                 </div>
               </Link>
+              </TiltCard>
+              </div>
             );
           })}
         </div>

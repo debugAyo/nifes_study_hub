@@ -10,6 +10,8 @@ import { useToast } from "@/components/ToastProvider";
 import { toFriendlyError } from "@/lib/friendly-error";
 import { formatBytes } from "@/lib/materials-validation";
 import { sendWithXhr } from "@/lib/xhr-upload";
+import { TiltCard } from "@/components/motion/TiltCard";
+import { CountUp } from "@/components/motion/CountUp";
 
 interface MyQuestion {
   id: number;
@@ -290,14 +292,15 @@ export default function ProfilePage() {
 
       <div className="grid lg:grid-cols-2 gap-6 items-start">
         {/* Left Column: Identity & Theme */}
-        <div className="surface-card p-6 space-y-6">
+        <div className="surface-card p-6 space-y-6 anim-fade-up anim-delay-1">
           <div className="flex items-center gap-4 pb-5" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
+            <TiltCard className="avatar-ring shrink-0" maxTilt={10} spotlight={false}>
             <div
               className="w-16 h-16 rounded-full overflow-hidden flex items-center justify-center shrink-0 font-serif-editorial text-2xl font-semibold"
               style={{
                 backgroundColor: "var(--sage-light)",
                 color: "var(--sage)",
-                border: "1px solid var(--paper-ruled)",
+                border: "2px solid var(--paper-bright)",
               }}
             >
               {avatarUrl ? (
@@ -307,6 +310,7 @@ export default function ProfilePage() {
                 initial
               )}
             </div>
+            </TiltCard>
             <div>
               <label className="btn-outline text-xs py-1.5 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
@@ -534,7 +538,7 @@ export default function ProfilePage() {
         {/* Right Column: Direct Login Credentials + Contributions Ledger */}
         <div className="space-y-6">
           {/* Direct Username & Password Credentials Card */}
-          <div className="surface-card p-6 space-y-5">
+          <div className="surface-card p-6 space-y-5 anim-fade-up anim-delay-2">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-4" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
               <div className="flex items-start gap-2.5">
                 <span
@@ -554,7 +558,8 @@ export default function ProfilePage() {
               </div>
 
               <span
-                className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-xs inline-flex items-center gap-1"
+                key={profile?.hasPassword ? "synced" : "unsynced"}
+                className="font-mono-code text-[11px] font-semibold px-2 py-0.5 rounded-xs inline-flex items-center gap-1 anim-pop-in"
                 style={{
                   backgroundColor: profile?.hasPassword ? "var(--sage-light)" : "var(--amber-light)",
                   color: profile?.hasPassword ? "var(--sage)" : "var(--amber)",
@@ -641,7 +646,7 @@ export default function ProfilePage() {
           </div>
 
           {/* Contributions Ledger */}
-          <div id="contributions" className="surface-card p-6 space-y-5 scroll-mt-20 anim-fade-up anim-delay-2">
+          <div id="contributions" className="surface-card p-6 space-y-5 scroll-mt-20 anim-fade-up anim-delay-3">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
               <div>
                 <h2 className="font-serif-editorial text-xl font-semibold">Contributions Ledger</h2>
@@ -661,22 +666,22 @@ export default function ProfilePage() {
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-center">
-              <div className="surface-inset p-4 hover-lift">
-                <div className="font-mono-code text-2xl font-bold">{totalSentCount}</div>
+              <TiltCard className="surface-inset p-4">
+                <CountUp value={totalSentCount} className="font-mono-code text-2xl font-bold block" />
                 <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Total Sent</div>
-              </div>
-              <div className="surface-inset p-4">
-                <div className="font-mono-code text-2xl font-bold" style={{ color: "var(--sage)" }}>{approvedCount}</div>
+              </TiltCard>
+              <TiltCard className="surface-inset p-4">
+                <CountUp value={approvedCount} className="font-mono-code text-2xl font-bold block" style={{ color: "var(--sage)" }} />
                 <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Approved &amp; Live</div>
-              </div>
-              <div className="surface-inset p-4">
-                <div className="font-mono-code text-2xl font-bold" style={{ color: "var(--amber)" }}>{pendingCount}</div>
+              </TiltCard>
+              <TiltCard className="surface-inset p-4">
+                <CountUp value={pendingCount} className="font-mono-code text-2xl font-bold block" style={{ color: "var(--amber)" }} />
                 <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Under Review</div>
-              </div>
-              <div className="surface-inset p-4">
-                <div className="font-mono-code text-2xl font-bold" style={{ color: "var(--red)" }}>{rejectedCount}</div>
+              </TiltCard>
+              <TiltCard className="surface-inset p-4">
+                <CountUp value={rejectedCount} className="font-mono-code text-2xl font-bold block" style={{ color: "var(--red)" }} />
                 <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Needs Revision</div>
-              </div>
+              </TiltCard>
             </div>
 
             {totalSentCount > 0 && (

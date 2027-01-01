@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Pause, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { ProgressRing } from "@/components/motion/ProgressRing";
 
 const MODES = {
   work: { label: "Focus Sprint", mins: 25 },
@@ -228,18 +229,27 @@ export default function PomodoroPage() {
       </div>
 
       <div className="surface-card p-8 text-center space-y-6">
-        <div className="font-mono-code text-6xl font-bold tracking-tight">
-          {String(mins).padStart(2, "0")}:{String(secs).padStart(2, "0")}
-        </div>
-
-        <div
-          className="w-full h-2 rounded-full overflow-hidden"
-          style={{ backgroundColor: "var(--paper-darker)" }}
-        >
-          <div
-            className="h-full transition-all"
-            style={{ width: `${pct}%`, backgroundColor: "var(--sage)" }}
-          />
+        <div className="flex justify-center">
+          <div className={running ? "anim-breathe" : ""}>
+            <ProgressRing
+              percent={pct}
+              size={232}
+              stroke={10}
+              color={mode === "work" ? "var(--sage)" : "var(--amber)"}
+            >
+              <div className="flex flex-col items-center">
+                <div className="font-mono-code text-5xl font-bold tracking-tight">
+                  {String(mins).padStart(2, "0")}:{String(secs).padStart(2, "0")}
+                </div>
+                <div
+                  className="font-mono-code text-[11px] uppercase tracking-wider mt-1"
+                  style={{ color: "var(--ink-muted)" }}
+                >
+                  {MODES[mode].label}
+                </div>
+              </div>
+            </ProgressRing>
+          </div>
         </div>
 
         <input

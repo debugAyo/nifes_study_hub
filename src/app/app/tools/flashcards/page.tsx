@@ -481,24 +481,29 @@ export default function FlashcardsPage() {
 
             <div
               onClick={() => setFlipped((f) => !f)}
-              className="cursor-pointer select-none space-y-4"
+              className="flip-scene cursor-pointer select-none"
             >
-              <div>
-                <div
-                  className="font-mono-code text-[10px] uppercase tracking-wider mb-1.5"
-                  style={{ color: "var(--ink-muted)" }}
-                >
-                  Prompt
+              <div className={`flip-card min-h-[200px] ${flipped ? "is-flipped" : ""}`}>
+                <div className="flip-face surface-inset p-5 min-h-[200px] flex flex-col justify-center">
+                  <div
+                    className="font-mono-code text-[10px] uppercase tracking-wider mb-1.5"
+                    style={{ color: "var(--ink-muted)" }}
+                  >
+                    Prompt
+                  </div>
+                  <div className="text-base md:text-lg font-medium leading-relaxed whitespace-pre-wrap">
+                    {activeCard.front}
+                  </div>
+                  <div
+                    className="font-mono-code text-[10px] mt-4"
+                    style={{ color: "var(--ink-faint)" }}
+                  >
+                    Tap card or press Space to flip
+                  </div>
                 </div>
-                <div className="text-base md:text-lg font-medium leading-relaxed whitespace-pre-wrap">
-                  {activeCard.front}
-                </div>
-              </div>
-
-              {flipped && (
                 <div
-                  className="pt-4"
-                  style={{ borderTop: "1px solid var(--paper-ruled)" }}
+                  className="flip-face flip-back surface-inset p-5 flex flex-col"
+                  style={{ borderColor: "var(--sage)" }}
                 >
                   <div
                     className="font-mono-code text-[10px] uppercase tracking-wider mb-1.5"
@@ -513,7 +518,7 @@ export default function FlashcardsPage() {
                     {activeCard.back}
                   </div>
                 </div>
-              )}
+              </div>
             </div>
 
             {!flipped ? (

@@ -29,6 +29,11 @@ import {
   MaterialPreviewModal,
   type PreviewableMaterial,
 } from "@/components/MaterialPreviewModal";
+import { TiltCard } from "@/components/motion/TiltCard";
+import { CountUp } from "@/components/motion/CountUp";
+import { ProgressRing } from "@/components/motion/ProgressRing";
+import { StudyCube } from "@/components/motion/StudyCube";
+import { Magnetic } from "@/components/motion/Magnetic";
 
 interface QuestionRow {
   id: number;
@@ -226,24 +231,36 @@ export default function DashboardPage() {
           </p>
         </div>
 
+        <div className="hidden md:flex items-center justify-center px-8 pt-2 pb-6">
+          <StudyCube size={92} />
+        </div>
+
         <div className="flex flex-wrap gap-2">
-          <Link href="/app/materials" className="btn-outline">
-            <FolderOpen className="w-4 h-4" /> Course Libraries
-          </Link>
-          <Link href="/app/cbt" className="btn-sage">
-            <Clock className="w-4 h-4" /> Launch CBT Exam
-          </Link>
-          <Link href="/app/contribute" className="btn-ink">
-            <PlusCircle className="w-4 h-4" /> Contribute
-          </Link>
+          <Magnetic>
+            <Link href="/app/materials" className="btn-outline">
+              <FolderOpen className="w-4 h-4" /> Course Libraries
+            </Link>
+          </Magnetic>
+          <Magnetic>
+            <Link href="/app/cbt" className="btn-sage">
+              <Clock className="w-4 h-4" /> Launch CBT Exam
+            </Link>
+          </Magnetic>
+          <Magnetic>
+            <Link href="/app/contribute" className="btn-ink">
+              <PlusCircle className="w-4 h-4" /> Contribute
+            </Link>
+          </Magnetic>
         </div>
       </div>
 
       {/* 5 Clean Clickable KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div className="anim-fade-up anim-delay-1">
+        <TiltCard className="surface-card h-full">
         <a
           href="#study-streak"
-          className="surface-card p-5 flex flex-col justify-between anim-fade-up anim-delay-1 hover-lift"
+          className="p-5 flex flex-col justify-between h-full"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -260,7 +277,7 @@ export default function DashboardPage() {
             />
           </div>
           <div className="font-mono-code text-3xl font-bold mt-2">
-            {streak.currentStreak}
+            <CountUp value={streak.currentStreak} />
             <span className="text-sm font-normal ml-1" style={{ color: "var(--ink-muted)" }}>
               day{streak.currentStreak !== 1 ? "s" : ""}
             </span>
@@ -274,10 +291,14 @@ export default function DashboardPage() {
             {streak.activeToday ? "Studied today" : "Open a file to log today"}
           </div>
         </a>
+        </TiltCard>
+        </div>
 
+        <div className="anim-fade-up anim-delay-2">
+        <TiltCard className="surface-card h-full">
         <Link
           href="/app/materials"
-          className="surface-card p-5 flex flex-col justify-between anim-fade-up anim-delay-2 hover-lift group"
+          className="p-5 flex flex-col justify-between h-full group"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -289,16 +310,20 @@ export default function DashboardPage() {
             <FolderOpen className="w-4 h-4 shrink-0" style={{ color: "var(--sage)" }} />
           </div>
           <div className="font-mono-code text-3xl font-bold mt-2">
-            {loading ? "—" : courseMap.size}
+            {loading ? <span className="skeleton-shimmer w-12 h-8 align-middle" /> : <CountUp value={courseMap.size} />}
           </div>
           <div className="text-xs mt-1" style={{ color: "var(--sage)" }}>
             Open folders →
           </div>
         </Link>
+        </TiltCard>
+        </div>
 
+        <div className="anim-fade-up anim-delay-3">
+        <TiltCard className="surface-card h-full">
         <Link
           href="/app/cbt"
-          className="surface-card p-5 flex flex-col justify-between anim-fade-up anim-delay-3 hover-lift"
+          className="p-5 flex flex-col justify-between h-full"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -310,16 +335,20 @@ export default function DashboardPage() {
             <Clock className="w-4 h-4 shrink-0" style={{ color: "var(--sage)" }} />
           </div>
           <div className="font-mono-code text-3xl font-bold mt-2">
-            {loading ? "—" : questions.length}
+            {loading ? <span className="skeleton-shimmer w-12 h-8 align-middle" /> : <CountUp value={questions.length} />}
           </div>
           <div className="text-xs mt-1" style={{ color: "var(--ink-muted)" }}>
             Ready for timed mocks
           </div>
         </Link>
+        </TiltCard>
+        </div>
 
+        <div className="anim-fade-up anim-delay-4">
+        <TiltCard className="surface-card h-full">
         <Link
           href={mySentMaterials.length > 0 ? "/app/materials?filter=mine" : "/app/contribute"}
-          className="surface-card p-5 flex flex-col justify-between anim-fade-up anim-delay-4 hover-lift"
+          className="p-5 flex flex-col justify-between h-full"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -331,17 +360,21 @@ export default function DashboardPage() {
             <Send className="w-4 h-4 shrink-0" style={{ color: "var(--sage)" }} />
           </div>
           <div className="font-mono-code text-3xl font-bold mt-2">
-            {loading ? "—" : myTotalSent}
+            {loading ? <span className="skeleton-shimmer w-12 h-8 align-middle" /> : <CountUp value={myTotalSent} />}
           </div>
           <div className="text-xs mt-1" style={{ color: "var(--ink-muted)" }}>
             {mySentMaterials.length} File{mySentMaterials.length !== 1 ? "s" : ""} ·{" "}
             {mySentQuestions.length} PQ{mySentQuestions.length !== 1 ? "s" : ""}
           </div>
         </Link>
+        </TiltCard>
+        </div>
 
+        <div className="anim-fade-up anim-delay-5 col-span-2 sm:col-span-1">
+        <TiltCard className="surface-card h-full">
         <a
           href="#study-history"
-          className="surface-card p-5 flex flex-col justify-between anim-fade-up anim-delay-5 hover-lift col-span-2 sm:col-span-1"
+          className="p-5 flex flex-col justify-between h-full"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -352,13 +385,22 @@ export default function DashboardPage() {
             </span>
             <Trophy className="w-4 h-4 shrink-0" style={{ color: "var(--amber)" }} />
           </div>
-          <div className="font-mono-code text-3xl font-bold mt-2">
-            {loading ? "—" : sessions.length}
+          <div className="flex items-center justify-between gap-2 mt-2">
+            <div className="font-mono-code text-3xl font-bold">
+              {loading ? <span className="skeleton-shimmer w-12 h-8 align-middle" /> : <CountUp value={sessions.length} />}
+            </div>
+            {avgScore !== null && (
+              <ProgressRing percent={avgScore} size={40} stroke={4} color="var(--amber)">
+                <span className="font-mono-code text-[9px] font-bold">{avgScore}%</span>
+              </ProgressRing>
+            )}
           </div>
           <div className="text-xs mt-1" style={{ color: "var(--ink-muted)" }}>
             {avgScore !== null ? `Avg accuracy: ${avgScore}%` : "No attempts yet"}
           </div>
         </a>
+        </TiltCard>
+        </div>
       </div>
 
       {/* Continue Studying — What You Last Opened */}
@@ -405,12 +447,15 @@ export default function DashboardPage() {
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
             {recentItems.map((item, idx) => (
-              <button
+              <TiltCard
                 key={`${item.kind}-${item.id || item.course}-${idx}`}
+                className="surface-inset h-full"
+                maxTilt={3}
+              >
+              <button
                 type="button"
                 onClick={() => openRecentItem(item)}
-                className="surface-inset p-4 text-left flex flex-col justify-between gap-3 cursor-pointer hover:border-current transition-colors"
-                style={{ border: "1px solid var(--paper-ruled)" }}
+                className="w-full h-full p-4 text-left flex flex-col justify-between gap-3 cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2 w-full">
                   <span
@@ -464,6 +509,7 @@ export default function DashboardPage() {
                   )}
                 </div>
               </button>
+              </TiltCard>
             ))}
           </div>
         )}
@@ -498,6 +544,23 @@ export default function DashboardPage() {
             <p className="text-xs mt-1" style={{ color: "var(--ink-muted)" }}>
               Every day you read a course PDF, open a study folder, or finish a CBT mock counts toward your streak.
             </p>
+            <div className="flex items-center gap-3 mt-3">
+              <ProgressRing
+                percent={(streak.last7Days.filter((d) => d.count > 0 || d.active).length / 7) * 100}
+                size={52}
+                stroke={5}
+              >
+                <span className="font-mono-code text-[11px] font-bold">
+                  {streak.last7Days.filter((d) => d.count > 0 || d.active).length}/7
+                </span>
+              </ProgressRing>
+              <div className="text-xs leading-relaxed" style={{ color: "var(--ink-soft)" }}>
+                <div className="font-semibold">Weekly consistency goal</div>
+                <div style={{ color: "var(--ink-muted)" }}>
+                  Study on all 7 days to close the ring.
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Active 7-Day Study Activity Bar Chart */}

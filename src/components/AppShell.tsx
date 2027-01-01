@@ -569,10 +569,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const navLinkClass = (href: string) => {
     const active = pathname === href;
     return {
-      className:
-        "flex items-center gap-2.5 px-3 py-2 text-sm rounded-xs transition-colors border-l-2",
+      className: `flex items-center gap-2.5 px-3 py-2 text-sm rounded-xs transition-colors press-scale ${
+        active ? "nav-link-active" : ""
+      }`,
       style: {
-        borderLeftColor: active ? "var(--sage)" : "transparent",
         backgroundColor: active ? "var(--paper-darker)" : "transparent",
         color: active ? "var(--ink)" : "var(--ink-soft)",
         fontWeight: active ? 600 : 500,
@@ -1140,7 +1140,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className={`flex-1 flex transition-[padding] duration-200 ${sidebarPinned ? "md:pl-64" : ""}`}>
           {/* Main Content */}
           <main className="flex-1 min-w-0 p-4 md:p-8 pb-20 md:pb-8 max-w-6xl mx-auto w-full flex flex-col">
-            <div className="flex-1">{children}</div>
+            <div
+              key={pathname.startsWith("/app/tools") ? pathname : "app-main"}
+              className={`flex-1 ${pathname.startsWith("/app/tools") ? "page-enter" : ""}`}
+            >
+              {children}
+            </div>
             <DevFooter />
           </main>
         </div>
