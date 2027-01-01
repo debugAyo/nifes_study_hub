@@ -12,10 +12,16 @@ import {
   Eye,
   FileText,
   FolderOpen,
+  Lock,
   PlusCircle,
   Search,
+  Trash2,
 } from "lucide-react";
 import { useScholarProfile } from "@/components/AppShell";
+import {
+  MaterialManageModal,
+  type ManageableMaterial,
+} from "@/components/MaterialManageModal";
 import { formatBytes } from "@/lib/materials-validation";
 import {
   getCourseSubtitle,
@@ -31,6 +37,8 @@ import {
 
 interface MaterialItem extends PreviewableMaterial {
   fileUrl: string;
+  accessMode?: string | null;
+  restrictedUserIds?: string[] | null;
 }
 
 type LibraryMode = "folders" | "mine" | "all";
@@ -63,6 +71,28 @@ function MaterialsLibraryContent() {
   const [courseTab, setCourseTab] = useState<InsideCourseTab>("all");
   const [loading, setLoading] = useState(true);
   const [previewItem, setPreviewItem] = useState<MaterialItem | null>(null);
+  const [manageItem, setManageItem] = useState<MaterialItem | null>(null);
+
+  const handleMaterialUpdated = (updated: ManageableMaterial) => {
+    setMaterials((prev) =>
+      prev.map((m) => (m.id === updated.id ? { ...m, ...updated } : m))
+    );
+  };
+
+  const handleMaterialDeleted = (id: number) => {
+    setMaterials((prev) => prev.filter((m) => m.id !== id));
+    if (previewItem?.id === id) setPreviewItem(null);
+  };
+
+  const quickDeletePending = async (item: MaterialItem) => {
+    if (!window.confirm(`Permanently delete "${item.title}"?`)) return;
+    try {
+      const res = await fetch(`/api/materials/${item.id}`, { method: "DELETE" });
+      if (res.ok) handleMaterialDeleted(item.id);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     if (filterParam === "mine") setMode("mine");
@@ -322,7 +352,7 @@ function MaterialsLibraryContent() {
                       >
                         {badge} · {m.type}
                       </span>
-                      {isMine && m.status === "pending" && (
+                      {((isMine || isAdmin) && m.status === "pending") && (
                         <span
                           className="font-mono-code text-[10px] px-2 py-0.5 rounded-xs"
                           style={{
@@ -331,6 +361,22 @@ function MaterialsLibraryContent() {
                           }}
                         >
                           Pending
+                        </span>
+                      )}
+                      {isAdmin && m.accessMode && m.accessMode !== "all" && (
+                        <span
+                          className="font-mono-code text-[10px] px-2 py-0.5 rounded-xs inline-flex items-center gap-1"
+                          style={{
+                            backgroundColor: "var(--red-light)",
+                            color: "var(--red)",
+                          }}
+                        >
+                          <Lock className="w-2.5 h-2.5" />
+                          {m.accessMode === "admin_only"
+                            ? "Admins Only"
+                            : m.accessMode === "restricted_block"
+                            ? `Blocked (${m.restrictedUserIds?.length || 0})`
+                            : `Allowed (${m.restrictedUserIds?.length || 0})`}
                         </span>
                       )}
                     </div>
@@ -375,6 +421,27 @@ function MaterialsLibraryContent() {
                     >
                       <Download className="w-3.5 h-3.5" />
                     </a>
+                    {isAdmin ? (
+                      <button
+                        type="button"
+                        onClick={() => setManageItem(m)}
+                        className="btn-outline text-xs py-1.5 px-2.5 cursor-pointer"
+                        title="Restrict access, move to pending, or delete"
+                        style={{ color: "var(--amber)" }}
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                      </button>
+                    ) : isMine && m.status === "pending" ? (
+                      <button
+                        type="button"
+                        onClick={() => void quickDeletePending(m)}
+                        className="btn-outline text-xs py-1.5 px-2.5 cursor-pointer"
+                        title="Delete pending upload"
+                        style={{ color: "var(--red)" }}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               );
@@ -385,6 +452,12 @@ function MaterialsLibraryContent() {
         <MaterialPreviewModal
           material={previewItem}
           onClose={() => setPreviewItem(null)}
+        />
+        <MaterialManageModal
+          material={manageItem}
+          onClose={() => setManageItem(null)}
+          onUpdated={handleMaterialUpdated}
+          onDeleted={handleMaterialDeleted}
         />
       </div>
     );
@@ -686,6 +759,17 @@ function MaterialsLibraryContent() {
                   >
                     <Download className="w-3.5 h-3.5" />
                   </a>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => setManageItem(m)}
+                      className="btn-outline text-xs py-1.5 px-2.5 cursor-pointer"
+                      title="Restrict access, move to pending, or delete"
+                      style={{ color: "var(--amber)" }}
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -696,6 +780,12 @@ function MaterialsLibraryContent() {
       <MaterialPreviewModal
         material={previewItem}
         onClose={() => setPreviewItem(null)}
+      />
+      <MaterialManageModal
+        material={manageItem}
+        onClose={() => setManageItem(null)}
+        onUpdated={handleMaterialUpdated}
+        onDeleted={handleMaterialDeleted}
       />
     </div>
   );

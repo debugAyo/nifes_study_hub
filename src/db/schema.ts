@@ -91,6 +91,8 @@ export const materials = pgTable(
     fileSize: bigint("file_size", { mode: "number" }).default(0),
     contentType: text("content_type").default(""),
     status: text("status").notNull().default("pending"),
+    accessMode: text("access_mode").notNull().default("all"), // 'all' | 'admin_only' | 'restricted_block' | 'restricted_allow'
+    restrictedUserIds: jsonb("restricted_user_ids").$type<string[]>().default([]),
     userId: text("user_id"),
     reviewedBy: text("reviewed_by"),
     reviewedAt: timestamp("reviewed_at", { withTimezone: true }),

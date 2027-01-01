@@ -9,6 +9,7 @@ import {
   MAX_TOTAL_STORAGE_BYTES,
   validateMaterialInput,
 } from "@/lib/materials-validation";
+import { canUserAccessMaterial } from "@/lib/material-access";
 
 export async function GET() {
   const profile = await requireProfile();
@@ -32,7 +33,11 @@ export async function GET() {
     .where(cond)
     .orderBy(desc(materials.createdAt));
 
-  return NextResponse.json({ data: rows });
+  const visibleRows = isAdminRole(profile.role)
+    ? rows
+    : rows.filter((row) => canUserAccessMaterial(row, profile));
+
+  return NextResponse.json({ data: visibleRows });
 }
 
 export async function POST(req: NextRequest) {

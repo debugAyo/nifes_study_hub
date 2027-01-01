@@ -50,6 +50,8 @@ export async function ensureSchemaColumns(): Promise<void> {
         sql`CREATE UNIQUE INDEX IF NOT EXISTS "idx_profiles_username_lower" ON "profiles" (lower("username")) WHERE "username" IS NOT NULL AND "username" <> ''`,
         sql`ALTER TABLE "waitlist_registrations" ADD COLUMN IF NOT EXISTS "launch_email_sent" boolean DEFAULT false NOT NULL`,
         sql`ALTER TABLE "waitlist_registrations" ADD COLUMN IF NOT EXISTS "launch_email_sent_at" timestamp with time zone`,
+        sql`ALTER TABLE "materials" ADD COLUMN IF NOT EXISTS "access_mode" text DEFAULT 'all' NOT NULL`,
+        sql`ALTER TABLE "materials" ADD COLUMN IF NOT EXISTS "restricted_user_ids" jsonb DEFAULT '[]'::jsonb NOT NULL`,
         sql`CREATE UNIQUE INDEX IF NOT EXISTS "idx_mat_upload_chunks_uid_idx" ON "material_upload_chunks" ("upload_id", "chunk_index")`,
         sql`CREATE INDEX IF NOT EXISTS "idx_mat_upload_chunks_created" ON "material_upload_chunks" ("created_at")`,
       ]);

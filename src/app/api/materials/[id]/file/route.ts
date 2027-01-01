@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { materials } from "@/db/schema";
 import { requireProfile, isAdminRole, getAccessibleLevels } from "@/lib/auth";
+import { canUserAccessMaterial } from "@/lib/material-access";
 
 export async function GET(
   req: NextRequest,
@@ -44,6 +45,13 @@ export async function GET(
   if (!isAdmin && !isOwner && item.status !== "approved") {
     return NextResponse.json(
       { error: "This material is currently awaiting Admin moderation." },
+      { status: 403 }
+    );
+  }
+
+  if (!canUserAccessMaterial(item, profile)) {
+    return NextResponse.json(
+      { error: "Access to this document is restricted." },
       { status: 403 }
     );
   }
