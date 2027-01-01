@@ -325,7 +325,7 @@ export function buildLaunchEmailPayload(recipient: LaunchRecipient) {
           <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">01</span>&nbsp; Course libraries with inline PDF reading &amp; downloads</div>
           <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">02</span>&nbsp; Timed CBT practice with instant grades &amp; explanations</div>
           <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">03</span>&nbsp; Personal study streak, activity chart &amp; recent history</div>
-          <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">04</span>&nbsp; 5.0 CGPA calculator, scientific calculator &amp; Pomodoro timer</div>
+          <div><span style="font-family: 'Courier New', Courier, monospace; font-weight: 700; color: #31593c;">04</span>&nbsp; CGPA calculator, scientific calculator &amp; Pomodoro timer</div>
         </td>
       </tr>
     </table>
@@ -359,7 +359,7 @@ export function buildLaunchEmailPayload(recipient: LaunchRecipient) {
     "01 - Course libraries with inline PDF reading & downloads",
     "02 - Timed CBT practice with instant grades & explanations",
     "03 - Personal study streak, activity chart & recent history",
-    "04 - 5.0 CGPA calculator, scientific calculator & Pomodoro timer",
+    "04 - CGPA calculator, scientific calculator & Pomodoro timer",
     "",
     `Open Study Hub: ${signUpUrl}`,
     "",

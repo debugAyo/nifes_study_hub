@@ -1188,7 +1188,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <div className="font-mono-code text-[10px] font-bold" style={{ color: "var(--sage)" }}>
                     03 / TOOLKIT
                   </div>
-                  <div className="text-xs font-semibold mt-0.5">5.0 CGPA &amp; Focus</div>
+                  <div className="text-xs font-semibold mt-0.5">CGPA &amp; Focus</div>
                 </div>
               </div>
 

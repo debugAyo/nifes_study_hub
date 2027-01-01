@@ -36,7 +36,7 @@ export default function CGPAPage() {
   return (
     <div className="max-w-3xl space-y-6">
       <div>
-        <h1 className="font-serif-editorial text-3xl font-semibold">5.0 Nigerian CGPA Calculator</h1>
+        <h1 className="font-serif-editorial text-3xl font-semibold">CGPA Calculator</h1>
         <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
           FUT Minna grading scale (A=5, B=4, C=3, D=2, E=1, F=0).
         </p>

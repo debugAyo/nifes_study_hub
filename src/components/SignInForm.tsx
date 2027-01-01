@@ -607,7 +607,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
               {
                 icon: Calculator,
                 tag: "03 / STUDY TOOLS",
-                title: "5.0 CGPA & Focus Timer",
+                title: "CGPA Calculator & Focus Timer",
                 desc: "Forecast semester grades and run distraction-free study blocks.",
               },
             ].map((item, idx) => {
