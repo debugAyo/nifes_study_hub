@@ -64,6 +64,7 @@ export default function DashboardPage() {
   });
   const [loading, setLoading] = useState(true);
   const [previewItem, setPreviewItem] = useState<MaterialRow | null>(null);
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (profile?.clerkId) {
@@ -166,6 +167,10 @@ export default function DashboardPage() {
 
   const streak = computeStreakStats(activity.activeDates, activity.dailyCounts);
   const maxDailyCount = Math.max(3, ...streak.last7Days.map((d) => d.count));
+  const selectedDay =
+    streak.last7Days.find((d) => d.dateKey === selectedDayKey) ||
+    streak.last7Days[streak.last7Days.length - 1] ||
+    null;
   const recentItems = activity.recentItems.slice(0, 4);
 
   const openRecentItem = (item: RecentStudyItem) => {
@@ -200,12 +205,16 @@ export default function DashboardPage() {
   return (
     <div className="space-y-7">
       {/* Header */}
-      <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-4 anim-fade-up">
         <div>
           <p
-            className="font-mono-code text-xs uppercase tracking-wider mb-1"
+            className="font-mono-code text-xs uppercase tracking-wider mb-1 flex items-center gap-2"
             style={{ color: "var(--sage)" }}
           >
+            <span
+              className="w-1.5 h-1.5 rounded-full anim-pulse-dot"
+              style={{ backgroundColor: "var(--sage)" }}
+            />
             {greeting} ·{" "}
             {isAdmin ? "All Levels Workspace" : `${activeLevel} Level Workspace`}
           </p>
@@ -234,7 +243,7 @@ export default function DashboardPage() {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <a
           href="#study-streak"
-          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5"
+          className="surface-card p-5 flex flex-col justify-between anim-fade-up anim-delay-1 hover-lift"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -268,7 +277,7 @@ export default function DashboardPage() {
 
         <Link
           href="/app/materials"
-          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5 group"
+          className="surface-card p-5 flex flex-col justify-between anim-fade-up anim-delay-2 hover-lift group"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -289,7 +298,7 @@ export default function DashboardPage() {
 
         <Link
           href="/app/cbt"
-          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5"
+          className="surface-card p-5 flex flex-col justify-between anim-fade-up anim-delay-3 hover-lift"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -310,7 +319,7 @@ export default function DashboardPage() {
 
         <Link
           href={mySentMaterials.length > 0 ? "/app/materials?filter=mine" : "/app/contribute"}
-          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5"
+          className="surface-card p-5 flex flex-col justify-between anim-fade-up anim-delay-4 hover-lift"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -332,7 +341,7 @@ export default function DashboardPage() {
 
         <a
           href="#study-history"
-          className="surface-card p-5 flex flex-col justify-between transition-all hover:-translate-y-0.5 col-span-2 sm:col-span-1"
+          className="surface-card p-5 flex flex-col justify-between anim-fade-up anim-delay-5 hover-lift col-span-2 sm:col-span-1"
         >
           <div className="flex items-center justify-between gap-2">
             <span
@@ -353,7 +362,7 @@ export default function DashboardPage() {
       </div>
 
       {/* Continue Studying — What You Last Opened */}
-      <section className="surface-card p-6 space-y-4">
+      <section className="surface-card p-6 space-y-4 anim-fade-up anim-delay-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-serif-editorial text-2xl font-semibold">
@@ -515,45 +524,90 @@ export default function DashboardPage() {
                 style={{ borderColor: "var(--paper-ruled)" }}
               />
 
-              {streak.last7Days.map((day) => {
+              {streak.last7Days.map((day, idx) => {
                 const heightPct =
                   day.count > 0
                     ? Math.max(18, Math.round((day.count / maxDailyCount) * 100))
-                    : 6;
+                    : 8;
+                const isSelected = selectedDay?.dateKey === day.dateKey;
                 return (
-                  <div
+                  <button
                     key={day.dateKey}
-                    className="relative z-10 flex-1 h-full flex flex-col items-center justify-end group"
+                    type="button"
+                    onClick={() => setSelectedDayKey(day.dateKey)}
+                    onMouseEnter={() => setSelectedDayKey(day.dateKey)}
+                    className="relative z-10 flex-1 h-full flex flex-col items-center justify-end group cursor-pointer focus:outline-none"
                     title={`${day.dateKey}: ${day.count} study action${day.count !== 1 ? "s" : ""}`}
+                    aria-pressed={isSelected}
                   >
                     <span
-                      className="font-mono-code text-[10px] font-semibold mb-1 transition-opacity"
+                      className="font-mono-code text-[10px] font-semibold mb-1 transition-all"
                       style={{
-                        color: day.isToday
+                        color: isSelected
+                          ? "var(--ink)"
+                          : day.isToday
                           ? "var(--amber)"
                           : day.count > 0
                           ? "var(--sage)"
                           : "var(--ink-faint)",
-                        opacity: day.count > 0 ? 1 : 0.45,
+                        opacity: isSelected || day.count > 0 ? 1 : 0.45,
+                        transform: isSelected ? "scale(1.1)" : "scale(1)",
                       }}
                     >
                       {day.count > 0 ? day.count : "0"}
                     </span>
                     <div
-                      className="w-full max-w-[34px] rounded-t-[3px] transition-all duration-500 ease-out group-hover:opacity-85"
+                      className="w-full max-w-[34px] rounded-t-[3px] anim-bar-rise transition-all duration-300 ease-out"
                       style={{
                         height: `${heightPct}%`,
-                        backgroundColor: day.count > 0
-                          ? day.isToday
-                            ? "var(--amber)"
-                            : "var(--sage)"
-                          : "var(--paper-ruled)",
+                        animationDelay: `${idx * 65}ms`,
+                        backgroundColor:
+                          day.count > 0
+                            ? day.isToday
+                              ? "var(--amber)"
+                              : "var(--sage)"
+                            : isSelected
+                            ? "var(--ink-faint)"
+                            : "var(--paper-ruled)",
+                        boxShadow: isSelected
+                          ? "0 0 0 2px var(--paper-bright), 0 0 0 3.5px var(--ink)"
+                          : "none",
                       }}
                     />
-                  </div>
+                  </button>
                 );
               })}
             </div>
+
+            {selectedDay && (
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xs font-mono-code text-[11px] transition-all"
+                style={{
+                  backgroundColor: "var(--paper-bright)",
+                  border: "1px solid var(--paper-ruled)",
+                  color: "var(--ink-soft)",
+                }}
+              >
+                <span>
+                  <strong>{selectedDay.isToday ? "Today" : selectedDay.label}</strong>{" "}
+                  ({selectedDay.dateKey})
+                </span>
+                <span
+                  style={{
+                    color:
+                      selectedDay.count > 0
+                        ? selectedDay.isToday
+                          ? "var(--amber)"
+                          : "var(--sage)"
+                        : "var(--ink-muted)",
+                  }}
+                >
+                  {selectedDay.count > 0
+                    ? `${selectedDay.count} study session${selectedDay.count !== 1 ? "s" : ""} logged`
+                    : "No activity logged"}
+                </span>
+              </div>
+            )}
 
             <div className="grid grid-cols-7 gap-2 text-center">
               {streak.last7Days.map((day) => (

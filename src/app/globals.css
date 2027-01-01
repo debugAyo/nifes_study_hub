@@ -254,6 +254,10 @@
   from { transform: scaleX(0); }
   to { transform: scaleX(1); }
 }
+@keyframes bar-rise {
+  from { transform: scaleY(0); opacity: 0.4; }
+  to { transform: scaleY(1); opacity: 1; }
+}
 
 .anim-fade-up { animation: fade-up 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 .anim-float { animation: float-y 5s ease-in-out infinite; }
@@ -261,6 +265,13 @@
 .anim-float-fast { animation: float-y 4s ease-in-out infinite; }
 .anim-pulse-dot { animation: pulse-dot 1.6s ease-in-out infinite; }
 .anim-bar-grow { transform-origin: left; animation: bar-grow 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.anim-bar-rise { transform-origin: bottom; animation: bar-rise 0.65s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+.anim-delay-1 { animation-delay: 60ms; }
+.anim-delay-2 { animation-delay: 120ms; }
+.anim-delay-3 { animation-delay: 180ms; }
+.anim-delay-4 { animation-delay: 240ms; }
+.anim-delay-5 { animation-delay: 300ms; }
 
 .text-shimmer {
   background: linear-gradient(90deg, var(--ink), var(--sage), var(--amber), var(--ink));
@@ -283,6 +294,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .anim-fade-up, .anim-float, .anim-float-slow, .anim-float-fast,
-  .anim-pulse-dot, .anim-bar-grow, .text-shimmer { animation: none !important; }
+  .anim-pulse-dot, .anim-bar-grow, .anim-bar-rise, .text-shimmer { animation: none !important; }
   .reveal { opacity: 1 !important; transform: none !important; transition: none !important; }
 }

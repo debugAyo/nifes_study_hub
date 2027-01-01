@@ -281,7 +281,7 @@ export default function ProfilePage() {
 
   return (
     <div className="space-y-8">
-      <div>
+      <div className="anim-fade-up">
         <h1 className="font-serif-editorial text-3xl font-semibold">Scholar Profile</h1>
         <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
           Academic identity, direct username &amp; password sign-in, theme preferences, and moderation ledger.
@@ -641,7 +641,7 @@ export default function ProfilePage() {
           </div>
 
           {/* Contributions Ledger */}
-          <div id="contributions" className="surface-card p-6 space-y-5 scroll-mt-20">
+          <div id="contributions" className="surface-card p-6 space-y-5 scroll-mt-20 anim-fade-up anim-delay-2">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
               <div>
                 <h2 className="font-serif-editorial text-xl font-semibold">Contributions Ledger</h2>
@@ -661,7 +661,7 @@ export default function ProfilePage() {
             </div>
 
             <div className="grid grid-cols-2 gap-3 text-center">
-              <div className="surface-inset p-4">
+              <div className="surface-inset p-4 hover-lift">
                 <div className="font-mono-code text-2xl font-bold">{totalSentCount}</div>
                 <div className="text-[11px] uppercase mt-1" style={{ color: "var(--ink-muted)" }}>Total Sent</div>
               </div>
