@@ -1,9 +1,11 @@
+export const dynamic = "force-dynamic";
+
 import { NextRequest, NextResponse } from "next/server";
 import { clerkClient, createClerkClient } from "@clerk/nextjs/server";
 import { desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { profiles, VALID_LEVELS, VALID_ROLES } from "@/db/schema";
+import { profiles, quizSessions, VALID_LEVELS, VALID_ROLES } from "@/db/schema";
 import {
   requireProfile,
   getCleanClerkSecretKey,
@@ -37,7 +39,51 @@ export async function GET() {
   }
 
   const db = getDb();
-  const dbRows = await db.select().from(profiles).orderBy(desc(profiles.createdAt));
+  const [dbRows, allSessions] = await Promise.all([
+    db.select().from(profiles).orderBy(desc(profiles.createdAt)),
+    db
+      .select({
+        userId: quizSessions.userId,
+        score: quizSessions.score,
+        total: quizSessions.total,
+        createdAt: quizSessions.createdAt,
+      })
+      .from(quizSessions)
+      .catch(() => []),
+  ]);
+
+  const sessionStatsMap = new Map<
+    string,
+    { count: number; pctSum: number; lastAt: string | null }
+  >();
+  for (const s of allSessions) {
+    if (!s.userId) continue;
+    const prev = sessionStatsMap.get(s.userId) || { count: 0, pctSum: 0, lastAt: null };
+    prev.count += 1;
+    prev.pctSum += (s.score / Math.max(1, s.total)) * 100;
+    const iso = s.createdAt ? new Date(s.createdAt).toISOString() : null;
+    if (iso && (!prev.lastAt || iso > prev.lastAt)) prev.lastAt = iso;
+    sessionStatsMap.set(s.userId, prev);
+  }
+
+  const attachActivity = (rows: typeof dbRows) =>
+    rows.map((row) => {
+      const act = (row.studyActivity || {}) as {
+        activeDates?: string[];
+        recentItems?: Array<{ openedAt?: string }>;
+      };
+      const dates = Array.isArray(act.activeDates) ? act.activeDates : [];
+      const recent = Array.isArray(act.recentItems) ? act.recentItems : [];
+      const lastDate = dates.length > 0 ? [...dates].sort().pop() || null : null;
+      const ss = sessionStatsMap.get(row.clerkId);
+      return {
+        ...row,
+        cbtCount: ss?.count || 0,
+        cbtAvgPct: ss && ss.count > 0 ? Math.round(ss.pctSum / ss.count) : null,
+        openedCount: recent.length,
+        lastActiveDate: lastDate,
+      };
+    });
 
   try {
     const client = await getClerkBackendClient();
@@ -95,10 +141,16 @@ export async function GET() {
     merged.sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
-    return NextResponse.json({ data: merged });
+    return NextResponse.json(
+      { data: attachActivity(merged) },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err) {
     console.error("[admin/users] Clerk directory merge failed:", err);
-    return NextResponse.json({ data: dbRows });
+    return NextResponse.json(
+      { data: attachActivity(dbRows) },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   }
 }
 

@@ -108,6 +108,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [onboardingLevel, setOnboardingLevel] = useState("100");
   const [onboardingDepartment, setOnboardingDepartment] = useState("");
   const [onboardingUsername, setOnboardingUsername] = useState("");
+  const [onboardingPassword, setOnboardingPassword] = useState("");
   const [savingOnboarding, setSavingOnboarding] = useState(false);
 
   const [sidebarPinned, setSidebarPinned] = useState(false);
@@ -442,6 +443,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           return;
         }
         payload.username = cleanedUsername;
+      }
+
+      if (onboardingPassword.trim()) {
+        if (onboardingPassword.trim().length < 8) {
+          showToast("error", "Password must be at least 8 characters long (or leave it blank).");
+          setSavingOnboarding(false);
+          return;
+        }
+        const credRes = await fetch("/api/profile/credentials", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            username: payload.username || "",
+            newPassword: onboardingPassword.trim(),
+          }),
+        });
+        const credJson = await credRes.json().catch(() => ({}));
+        if (!credRes.ok) {
+          showToast(
+            "error",
+            toFriendlyError(credJson.error, "Could not save your password right now.")
+          );
+          setSavingOnboarding(false);
+          return;
+        }
       }
       const res = await fetch("/api/profile", {
         method: "PATCH",
@@ -1265,6 +1291,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     <div className="text-[11px] mt-1" style={{ color: "var(--ink-muted)" }}>
                       3–24 letters, numbers, _, ., or - (leave blank to skip).
                     </div>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="field-label" htmlFor="welcomePassword">
+                    Set Login Password <span style={{ color: "var(--ink-muted)" }}>(Optional · min 8 chars)</span>
+                  </label>
+                  <input
+                    id="welcomePassword"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="At least 8 characters"
+                    className="field-input text-sm"
+                    value={onboardingPassword}
+                    onChange={(e) => setOnboardingPassword(e.target.value)}
+                  />
+                  <div className="text-[11px] mt-1" style={{ color: "var(--ink-muted)" }}>
+                    Minimum 8 characters — lets you sign in directly with your username or email anytime.
                   </div>
                 </div>
 

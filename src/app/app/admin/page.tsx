@@ -77,6 +77,10 @@ interface UserRow {
   levelLocked?: boolean;
   role: "user" | "admin" | "superuser";
   createdAt?: string;
+  cbtCount?: number;
+  cbtAvgPct?: number | null;
+  openedCount?: number;
+  lastActiveDate?: string | null;
 }
 
 interface WaitlistRow {
@@ -159,9 +163,9 @@ export default function AdminPage() {
 
     try {
       const [modRes, usrRes, waitRes] = await Promise.all([
-        fetch("/api/admin/moderation"),
-        fetch("/api/admin/users"),
-        fetch("/api/waitlist"),
+        fetch("/api/admin/moderation", { cache: "no-store" }),
+        fetch("/api/admin/users", { cache: "no-store" }),
+        fetch("/api/waitlist", { cache: "no-store" }),
       ]);
       if (modRes.ok) {
         const m = await modRes.json();
@@ -1085,6 +1089,7 @@ export default function AdminPage() {
                   >
                     <th className="py-2.5 pr-4">Scholar</th>
                     <th className="py-2.5 pr-4">Email</th>
+                    <th className="py-2.5 pr-4">Activity</th>
                     <th className="py-2.5 pr-4">Academic Level</th>
                     <th className="py-2.5">Role</th>
                   </tr>
@@ -1156,6 +1161,22 @@ export default function AdminPage() {
                             >
                               <Copy className="w-3 h-3" />
                             </button>
+                          </div>
+                        </td>
+                        <td className="py-3 pr-4 text-xs">
+                          <div className="font-mono-code font-semibold" style={{ color: (u.cbtCount || 0) > 0 || (u.openedCount || 0) > 0 ? "var(--sage)" : "var(--ink-muted)" }}>
+                            {(u.cbtCount || 0) > 0
+                              ? `${u.cbtCount} CBT (${u.cbtAvgPct ?? 0}%)`
+                              : (u.openedCount || 0) > 0
+                              ? `${u.openedCount} opened`
+                              : "Signed in"}
+                          </div>
+                          <div className="font-mono-code text-[10px] mt-0.5" style={{ color: "var(--ink-muted)" }}>
+                            {u.lastActiveDate
+                              ? `Active ${u.lastActiveDate}`
+                              : u.createdAt
+                              ? `Joined ${new Date(u.createdAt).toLocaleDateString()}`
+                              : "—"}
                           </div>
                         </td>
                         <td className="py-3 pr-4">
