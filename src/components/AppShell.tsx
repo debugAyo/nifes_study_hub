@@ -9,7 +9,7 @@ import React, {
   useState,
 } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth, useClerk, useUser } from "@clerk/nextjs";
 import {
   BookCheck,
@@ -33,6 +33,7 @@ import {
   LogOut,
   Menu,
   X,
+  ArrowLeft,
 } from "lucide-react";
 import { ThemePickerDropdown } from "./ThemeProvider";
 import { DevFooter } from "./DevFooter";
@@ -98,6 +99,7 @@ function getProfileCacheKey(userId: string) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { isLoaded, isSignedIn, userId, getToken } = useAuth();
   const { user: clerkUser } = useUser();
   const { signOut } = useClerk();
@@ -850,6 +852,31 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               {mobileDrawerOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
             </button>
+
+            {/* Smart Back Button on Subpages */}
+            {pathname !== "/app" && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== "undefined" && window.history.length > 1) {
+                    router.back();
+                  } else {
+                    router.push("/app");
+                  }
+                }}
+                className="inline-flex h-8 items-center gap-1 px-2 rounded-xs cursor-pointer text-xs font-medium transition-colors"
+                style={{
+                  border: "1px solid var(--paper-ruled)",
+                  backgroundColor: "var(--paper)",
+                  color: "var(--ink-soft)",
+                }}
+                aria-label="Go back"
+                title="Go back"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Back</span>
+              </button>
+            )}
 
             <Link href="/app" className="flex items-center gap-2.5">
               <span
