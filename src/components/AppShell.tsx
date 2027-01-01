@@ -20,6 +20,9 @@ import {
   Timer,
   Calculator,
   BarChart3,
+  Wrench,
+  Layers,
+  CalendarClock,
   User,
   Shield,
   Lock,
@@ -712,6 +715,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           Tools
         </div>
+        <Link href="/app/tools" {...navLinkClass("/app/tools")}>
+          <Wrench className="w-4 h-4" /> All Tools
+        </Link>
+        <Link href="/app/tools/flashcards" {...navLinkClass("/app/tools/flashcards")}>
+          <Layers className="w-4 h-4" /> Flashcards
+        </Link>
+        <Link href="/app/tools/planner" {...navLinkClass("/app/tools/planner")}>
+          <CalendarClock className="w-4 h-4" /> Exam Planner
+        </Link>
         <Link href="/app/tools/pomodoro" {...navLinkClass("/app/tools/pomodoro")}>
           <Timer className="w-4 h-4" /> Pomodoro Focus
         </Link>
