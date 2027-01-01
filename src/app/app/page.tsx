@@ -32,7 +32,6 @@ import {
 import { TiltCard } from "@/components/motion/TiltCard";
 import { CountUp } from "@/components/motion/CountUp";
 import { ProgressRing } from "@/components/motion/ProgressRing";
-import { StudyCube } from "@/components/motion/StudyCube";
 import { Magnetic } from "@/components/motion/Magnetic";
 
 interface QuestionRow {
@@ -229,10 +228,6 @@ export default function DashboardPage() {
           <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
             Your study streak, recently opened materials, and exam history at a glance.
           </p>
-        </div>
-
-        <div className="hidden md:flex items-center justify-center px-8 pt-2 pb-6">
-          <StudyCube size={92} />
         </div>
 
         <div className="flex flex-wrap gap-2">
