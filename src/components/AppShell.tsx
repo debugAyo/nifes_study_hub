@@ -471,6 +471,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           setSavingOnboarding(false);
           return;
         }
+        if (typeof window !== "undefined") {
+          try {
+            const idForManager = String(payload.username || profile?.email || "");
+            const win = window as unknown as {
+              PasswordCredential?: new (data: {
+                id: string;
+                password: string;
+                name?: string;
+              }) => Credential;
+            };
+            if (idForManager && win.PasswordCredential && navigator.credentials?.store) {
+              const cred = new win.PasswordCredential({
+                id: idForManager,
+                password: onboardingPassword.trim(),
+                name: profile?.fullName || idForManager,
+              });
+              void navigator.credentials.store(cred).catch(() => {});
+            }
+            window.localStorage.setItem("nifes_last_auth_method", "password");
+            if (idForManager) {
+              window.localStorage.setItem("nifes_last_username", idForManager);
+            }
+          } catch {
+            // Non-blocking on unsupported browsers
+          }
+        }
       }
       const res = await fetch("/api/profile", {
         method: "PATCH",
@@ -1312,6 +1338,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </label>
                   <input
                     id="welcomePassword"
+                    name="new-password"
                     type="password"
                     autoComplete="new-password"
                     placeholder="At least 8 characters"

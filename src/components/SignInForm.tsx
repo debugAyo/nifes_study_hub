@@ -131,6 +131,36 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
   const [googleRedirecting, setGoogleRedirecting] = useState(false);
   const [resolvingId, setResolvingId] = useState(false);
   const [enteringHub, setEnteringHub] = useState(false);
+  const [lastAuthMethod, setLastAuthMethod] = useState<"google" | "password" | null>(null);
+
+  // Restore last used login method and username for 1-tap convenience
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const method = window.localStorage.getItem("nifes_last_auth_method");
+      if (method === "google" || method === "password") {
+        setLastAuthMethod(method);
+      }
+      const savedUser = window.localStorage.getItem("nifes_last_username");
+      if (savedUser) {
+        setIdentifier((prev) => prev || savedUser);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const rememberAuthPreference = (method: "google" | "password", userOrEmail?: string) => {
+    if (typeof window === "undefined") return;
+    try {
+      window.localStorage.setItem("nifes_last_auth_method", method);
+      if (userOrEmail && userOrEmail.trim()) {
+        window.localStorage.setItem("nifes_last_username", userOrEmail.trim());
+      }
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   // Subtle live study pill rotation on the pre-login showcase
   const [activePillar, setActivePillar] = useState(0);
@@ -282,6 +312,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
       }
 
       if (signIn.status === "complete") {
+        rememberAuthPreference("password", identifier.trim() || cleanEmail);
         setEnteringHub(true);
         await signIn.finalize({
           navigate: async ({ decorateUrl }) => {
@@ -414,6 +445,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
       const targetUrl = `${origin}/app`;
 
       if (typeof window !== "undefined") {
+        rememberAuthPreference("google");
         window.sessionStorage.setItem("nifes_auth_origin", selfPath);
       }
 
@@ -831,6 +863,14 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                     : !clerkReady
                     ? "Preparing Sign-In…"
                     : "Continue with Google"}
+                  {lastAuthMethod === "google" && !googleRedirecting && (
+                    <span
+                      className="ml-1.5 font-mono-code text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded-xs"
+                      style={{ backgroundColor: "var(--sage-light)", color: "var(--sage)" }}
+                    >
+                      Last used
+                    </span>
+                  )}
                 </button>
 
                 <div
@@ -863,6 +903,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                       </div>
                       <input
                         id="signInEmailCode"
+                        name="username"
                         type="text"
                         required
                         autoComplete="username"
@@ -886,6 +927,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                       </label>
                       <input
                         id="signInId"
+                        name="username"
                         type="text"
                         required
                         autoComplete="username"
@@ -916,6 +958,7 @@ export function SignInForm({ variant = "scholar" }: { variant?: "scholar" | "adm
                       <div className="relative">
                         <input
                           id="signInPass"
+                          name="password"
                           type={showPassword ? "text" : "password"}
                           required
                           autoComplete="current-password"

@@ -150,6 +150,33 @@ export default function ProfilePage() {
       });
       const json = await res.json().catch(() => ({}));
       if (res.ok) {
+        // Safely offer browser / Google Password Manager auto-save where supported
+        if (newPassword && typeof window !== "undefined") {
+          try {
+            const idForManager = cleanUser || profile?.email || "";
+            const win = window as unknown as {
+              PasswordCredential?: new (data: {
+                id: string;
+                password: string;
+                name?: string;
+              }) => Credential;
+            };
+            if (idForManager && win.PasswordCredential && navigator.credentials?.store) {
+              const cred = new win.PasswordCredential({
+                id: idForManager,
+                password: newPassword,
+                name: profile?.fullName || idForManager,
+              });
+              void navigator.credentials.store(cred).catch(() => {});
+            }
+            window.localStorage.setItem("nifes_last_auth_method", "password");
+            if (idForManager) {
+              window.localStorage.setItem("nifes_last_username", idForManager);
+            }
+          } catch {
+            // Non-blocking: unsupported browsers ignore silently
+          }
+        }
         setNewPassword("");
         setConfirmPassword("");
         await refreshProfile();
@@ -550,6 +577,7 @@ export default function ProfilePage() {
                 </label>
                 <input
                   id="credUsername"
+                  name="username"
                   type="text"
                   autoComplete="username"
                   placeholder="e.g. debugayo"
@@ -570,6 +598,7 @@ export default function ProfilePage() {
                   <div className="relative">
                     <input
                       id="credNewPass"
+                      name="new-password"
                       type={showNewPassword ? "text" : "password"}
                       autoComplete="new-password"
                       placeholder="Min. 8 characters"

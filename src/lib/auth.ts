@@ -425,6 +425,39 @@ async function fetchClerkUserById(userId: string): Promise<{
   return { user: fallbackUser };
 }
 
+async function generateUniqueUsername(
+  db: ReturnType<typeof getDb>,
+  email: string
+): Promise<string | null> {
+  if (!email || !email.includes("@") || email.endsWith("@scholar.local")) {
+    return null;
+  }
+  const rawBase = email
+    .split("@")[0]
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]/g, "")
+    .replace(/^[._-]+|[._-]+$/g, "")
+    .slice(0, 18);
+  const base = rawBase.length >= 3 ? rawBase : `scholar_${rawBase || "user"}`.slice(0, 18);
+
+  for (let i = 0; i < 8; i++) {
+    const candidate = i === 0 ? base : `${base}${i === 1 ? "" : ""}${i + Math.floor(Math.random() * 9)}`;
+    const normalized = i === 0 ? base : `${base}${i === 1 ? Math.floor(10 + Math.random() * 89) : Math.floor(100 + Math.random() * 899)}`;
+    const finalName = (i === 0 ? candidate : normalized).slice(0, 24);
+    try {
+      const taken = await db
+        .select({ clerkId: profiles.clerkId })
+        .from(profiles)
+        .where(eq(profiles.username, finalName))
+        .limit(1);
+      if (!taken[0]) return finalName;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export async function requireProfileWithDiagnostics(options?: {
   syncClerk?: boolean;
 }): Promise<{ profile: Profile | null; errorReason?: string }> {
@@ -518,6 +551,23 @@ export async function requireProfileWithDiagnostics(options?: {
       }
     }
 
+    // Safely auto-assign a clean username for existing Google/email accounts missing one
+    if (!prof.username && prof.email && prof.email.includes("@") && !prof.email.endsWith("@scholar.local")) {
+      try {
+        const autoUsername = await generateUniqueUsername(db, prof.email);
+        if (autoUsername) {
+          const [withUsername] = await db
+            .update(profiles)
+            .set({ username: autoUsername, updatedAt: new Date() })
+            .where(eq(profiles.clerkId, userId))
+            .returning();
+          if (withUsername) return { profile: withUsername };
+        }
+      } catch {
+        // Non-blocking: never prevent login on username auto-sync race
+      }
+    }
+
     return { profile: prof };
   }
 
@@ -546,7 +596,7 @@ export async function requireProfileWithDiagnostics(options?: {
   const avatarUrl = clerkUser?.imageUrl || null;
   const initialUsername = clerkUser?.username
     ? clerkUser.username.trim().toLowerCase()
-    : null;
+    : await generateUniqueUsername(db, email);
   const hasPassword = Boolean(
     (clerkUser as unknown as { passwordEnabled?: boolean } | null)?.passwordEnabled
   );
