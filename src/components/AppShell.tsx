@@ -806,7 +806,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         refreshProfile,
       }}
     >
-      <div className="min-h-screen flex flex-col">
+      <div className="min-h-screen flex flex-col overflow-x-clip">
         {/* Top Header */}
         <header
           className="sticky top-0 z-30 h-14 px-4 md:px-6 flex items-center justify-between gap-3"
@@ -1137,12 +1137,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </aside>
 
         {/* Body */}
-        <div className={`flex-1 flex transition-[padding] duration-200 ${sidebarPinned ? "md:pl-64" : ""}`}>
+        <div className={`flex-1 flex min-w-0 transition-[padding] duration-200 ${sidebarPinned ? "md:pl-64" : ""}`}>
           {/* Main Content */}
           <main className="flex-1 min-w-0 p-4 md:p-8 pb-20 md:pb-8 max-w-6xl mx-auto w-full flex flex-col">
             <div
               key={pathname.startsWith("/app/tools") ? pathname : "app-main"}
-              className={`flex-1 ${pathname.startsWith("/app/tools") ? "page-enter" : ""}`}
+              className={`flex-1 min-w-0 ${pathname.startsWith("/app/tools") ? "page-enter" : ""}`}
             >
               {children}
             </div>

@@ -282,7 +282,7 @@ export default function ProfilePage() {
   const pendingReq = myRequests.find((r) => r.status === "pending");
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-8 min-w-0 max-w-full">
       <div className="anim-fade-up">
         <h1 className="font-serif-editorial text-3xl font-semibold">Scholar Profile</h1>
         <p className="text-sm mt-1" style={{ color: "var(--ink-muted)" }}>
@@ -290,9 +290,9 @@ export default function ProfilePage() {
         </p>
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-6 items-start">
+      <div className="grid lg:grid-cols-2 gap-6 items-start min-w-0">
         {/* Left Column: Identity & Theme */}
-        <div className="surface-card p-6 space-y-6 anim-fade-up anim-delay-1">
+        <div className="surface-card p-4 sm:p-6 space-y-6 anim-fade-up anim-delay-1 min-w-0">
           <div className="flex items-center gap-4 pb-5" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
             <TiltCard className="avatar-ring shrink-0" maxTilt={10} spotlight={false}>
             <div
@@ -464,8 +464,8 @@ export default function ProfilePage() {
 
           {/* Native Account Deletion & Session Control */}
           <div className="pt-5 space-y-3" style={{ borderTop: "1px solid var(--paper-ruled)" }}>
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs" style={{ color: "var(--ink-muted)" }}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs min-w-0 flex-1" style={{ color: "var(--ink-muted)" }}>
                 <ShieldAlert className="w-4 h-4 shrink-0" style={{ color: "var(--red)" }} />
                 <span>Sign out of this device or permanently delete your account</span>
               </div>
@@ -536,9 +536,9 @@ export default function ProfilePage() {
         </div>
 
         {/* Right Column: Direct Login Credentials + Contributions Ledger */}
-        <div className="space-y-6">
+        <div className="space-y-6 min-w-0">
           {/* Direct Username & Password Credentials Card */}
-          <div className="surface-card p-6 space-y-5 anim-fade-up anim-delay-2">
+          <div className="surface-card p-4 sm:p-6 space-y-5 anim-fade-up anim-delay-2 min-w-0">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-4" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
               <div className="flex items-start gap-2.5">
                 <span
@@ -646,7 +646,7 @@ export default function ProfilePage() {
           </div>
 
           {/* Contributions Ledger */}
-          <div id="contributions" className="surface-card p-6 space-y-5 scroll-mt-20 anim-fade-up anim-delay-3">
+          <div id="contributions" className="surface-card p-4 sm:p-6 space-y-5 scroll-mt-20 anim-fade-up anim-delay-3 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3" style={{ borderBottom: "1px solid var(--paper-ruled)" }}>
               <div>
                 <h2 className="font-serif-editorial text-xl font-semibold">Contributions Ledger</h2>
