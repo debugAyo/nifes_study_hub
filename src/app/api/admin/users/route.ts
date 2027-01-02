@@ -131,6 +131,7 @@ export async function GET() {
           hasPassword: Boolean(cu.passwordEnabled),
           onboarded: false,
           welcomeEmailSent: false,
+          lastFocusPingAt: null,
           studyActivity: { activeDates: [], recentItems: [] },
           createdAt: new Date(cu.createdAt),
           updatedAt: new Date(cu.updatedAt),

@@ -31,6 +31,7 @@ export const profiles = pgTable("profiles", {
   hasPassword: boolean("has_password").notNull().default(false),
   onboarded: boolean("onboarded").notNull().default(false),
   welcomeEmailSent: boolean("welcome_email_sent").notNull().default(false),
+  lastFocusPingAt: timestamp("last_focus_ping_at", { withTimezone: true }),
   studyActivity: jsonb("study_activity")
     .$type<{
       activeDates: string[];

@@ -16,6 +16,7 @@ export async function ensureSchemaColumns(): Promise<void> {
         sql`ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "username" text`,
         sql`ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "has_password" boolean DEFAULT false NOT NULL`,
         sql`ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "onboarded" boolean DEFAULT false NOT NULL`,
+        sql`ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "last_focus_ping_at" timestamp with time zone`,
         sql`ALTER TABLE "profiles" ADD COLUMN IF NOT EXISTS "study_activity" jsonb DEFAULT '{"activeDates":[],"recentItems":[]}'::jsonb NOT NULL`,
         sql`
           CREATE TABLE IF NOT EXISTS "waitlist_registrations" (
